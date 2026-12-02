@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen test - dead pixels and backlight</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #14161a; color: #f1f1f1; }
+  main { max-width: 38rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+  p, li { margin: 0 0 .9rem; }
+  ol { padding-left: 1.3rem; }
+  button { font: inherit; font-weight: 600; padding: .8rem 1.4rem; border: 0; border-radius: .6rem; background: #ffffff; color: #14161a; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #7cc4ff; outline-offset: 3px; }
+  #stage { position: fixed; inset: 0; display: none; cursor: pointer; }
+  #label { position: absolute; left: 1rem; bottom: 1rem; padding: .3rem .7rem; border-radius: .5rem; background: rgba(0,0,0,.65); color: #fff; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Screen test</h1>
+  <p>Fills the whole screen with solid colours so dead or stuck pixels, stains and uneven backlight are easy to spot.</p>
+  <ol>
+    <li>Press <strong>Start</strong> (the page goes full screen).</li>
+    <li>Click, or press Space or the right arrow, to go to the next colour. Left arrow goes back.</li>
+    <li>Look for dots that stay a different colour, cloudy patches on black, and bright edges.</li>
+    <li>Press <strong>Esc</strong> to leave. Press <strong>H</strong> to hide the label.</li>
+  </ol>
+  <p>Tip: turn the screen brightness to maximum, and look from straight on.</p>
+  <button id="start" type="button">Start</button>
+</main>
+
+<div id="stage" aria-hidden="true"><div id="label"></div></div>
+
+<script>
+(function () {
+  var colours = [
+    { name: "White",  css: "#ffffff" },
+    { name: "Black",  css: "#000000" },
+    { name: "Red",    css: "#ff0000" },
+    { name: "Green",  css: "#00ff00" },
+    { name: "Blue",   css: "#0000ff" },
+    { name: "Grey",   css: "#808080" },
+    { name: "Gradient (black to white)", css: "linear-gradient(90deg, #000, #fff)" }
+  ];
+  var i = 0;
+  var stage = document.getElementById("stage");
+  var label = document.getElementById("label");
+  var showLabel = true;
+
+  function paint() {
+    stage.style.background = colours[i].css;
+    label.textContent = (i + 1) + " / " + colours.length + "  " + colours[i].name + "  -  click or Space = next, Esc = exit, H = hide this label";
+    label.style.display = showLabel ? "block" : "none";
+  }
+  function open() {
+    stage.style.display = "block";
+    stage.setAttribute("aria-hidden", "false");
+    paint();
+    if (stage.requestFullscreen) { stage.requestFullscreen().catch(function () {}); }
+  }
+  function close() {
+    stage.style.display = "none";
+    stage.setAttribute("aria-hidden", "true");
+    if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen(); }
+  }
+  function step(d) { i = (i + d + colours.length) % colours.length; paint(); }
+
+  document.getElementById("start").addEventListener("click", function () { i = 0; open(); });
+  stage.addEventListener("click", function () { step(1); });
+  document.addEventListener("keydown", function (e) {
+    if (stage.style.display !== "block") { return; }
+    if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); step(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+    else if (e.key === "h" || e.key === "H") { showLabel = !showLabel; paint(); }
+    else if (e.key === "Escape") { close(); }
+  });
+  document.addEventListener("fullscreenchange", function () {
+    if (!document.fullscreenElement && stage.style.display === "block") { close(); }
+  });
+})();
+</script>
+</body>
+</html>
