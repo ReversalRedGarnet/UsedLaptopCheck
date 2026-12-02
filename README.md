@@ -1,0 +1,102 @@
+# Used Laptop Check
+
+A free, read-only health check for second-hand and refurbished Windows laptops. Run it from a USB stick at the seller's place, before you pay. It tells you in plain PASS / WARN / FAIL lines whether the battery, drive, and hardware are healthy, and whether the laptop is still locked to a company.
+
+It installs nothing and changes no settings. The only things it writes are a text report next to the script and a temporary 256 MB file for the optional disk speed test, which it deletes afterwards.
+
+## What it checks
+
+1. **Identity.** Make, model, serial number, BIOS date (rough age), CPU, RAM (and free slots), graphics, screen, Windows edition.
+2. **Windows activation.**
+3. **Battery.** Health as a percentage of design capacity, cycle count, battery model.
+4. **Storage.** Windows health, power-on hours, wear, temperature, and the full SMART table on SATA drives (reallocated, pending and uncorrectable sectors, CRC errors, "drive predicts failure"). Optional disk write-speed test.
+5. **Company and owner locks.** Azure AD, domain, MDM enrolment, management and remote-control software, BitLocker, TPM, Secure Boot, local accounts.
+6. **Stability history.** Last 30 days of crashes, blue screens, disk errors and hardware errors, with forced power-offs counted separately from real crashes.
+7. **Hardware present.** Wi-Fi, Bluetooth, webcam, audio, fingerprint reader, devices with driver errors. On Windows 10 it also checks Windows 11 readiness (TPM 2.0, UEFI, RAM, storage).
+8. **CPU stress test (optional, 60 seconds).** Clock speed and temperature under load. Warns you if the laptop is running on battery.
+9. **Hands-on checklist.** Keyboard, screen, trackpad, ports, speakers, webcam, hinges, case, fan, charger and BIOS password, with two offline test pages (keyboard and screen).
+
+At the end you get a PASS / WARN / FAIL count and a verdict.
+
+## How to use it
+
+1. Download this repository (green **Code** button, then **Download ZIP**) and unzip it. Copy the whole folder to a USB stick.
+2. At the seller's, plug the **charger** in and plug the USB stick in.
+3. Open the folder on the stick and double-click **Run-Check.bat**. Approve the Windows admin prompt (UAC). The results open in a new window.
+4. Answer the questions. The optional tests ask first, so you can say no to anything the seller does not allow.
+5. Read the summary. Photograph the screen, and keep the report file (`report-<serial>-<date>.txt`) on the stick.
+
+Run it as Administrator for the full results. Without admin rights, the full SMART table, the event logs and BitLocker details are skipped.
+
+## Options
+
+Run these from a terminal in the folder:
+
+```
+powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1 [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `-Yes` | Run the disk speed test and stress test without asking. |
+| `-SkipSpeedTest` | Skip the disk speed test. |
+| `-SkipStress` | Skip the CPU stress test. |
+| `-SkipManual` | Skip the hands-on checklist. |
+| `-NoElevate` | Do not ask for admin rights (some checks are skipped). |
+| `-OutDir <folder>` | Save the report in this folder. |
+
+Example for a quick, hands-off run: `-Yes -SkipManual`.
+
+## Reading the results
+
+- **PASS** means that check looks healthy.
+- **WARN** means worth asking about, or a reason to haggle. A battery under 80% health, a weak clock under load, or missing drivers are typical.
+- **FAIL** means a red flag: a failing drive, a crash restart, a company lock, a dead battery, or something you marked as a problem. Do not buy until the seller explains it.
+
+Some rules of thumb:
+
+- Battery health 80% and above is good, 60 to 80% is fair (ask for a discount or a new battery), under 60% means replace it.
+- A SATA drive with any pending or uncorrectable sectors, or "predicts failure", is a no.
+- "Power loss / forced off" events are normal on shop display laptops (switched off at closing time). "Crash restarts" are not.
+- A laptop joined to a company (Azure AD, domain, MDM) or running remote-management software can be locked. Ask the seller to remove it before you pay.
+- Windows 10 laptops can usually run Windows 11 if the CPU is Intel 8th gen / AMD Ryzen 2000 or newer and TPM 2.0 is switched on in the BIOS.
+
+## What it cannot check
+
+It cannot tell you if the BIOS has a password (press F10 or F2 at startup and see), whether the keyboard keys all work, or whether the screen has dead pixels. Those are covered by the hands-on checklist and the test pages. It also cannot see inside the case, so look for a swollen battery, missing screws and cracks.
+
+A freshly reinstalled Windows has an empty event log, so "0 crashes" only means the log is new.
+
+## Test pages
+
+The `tools` folder has two standalone pages that work offline in any browser, and also on GitHub Pages:
+
+- `tools/keyboard-test.html` shows every key and turns it green when you press it.
+- `tools/screen-test.html` fills the screen with solid colours so dead pixels and uneven backlight are easy to see.
+
+The script opens them for you during the hands-on checklist.
+
+## Troubleshooting
+
+- **"Running scripts is disabled".** Use **Run-Check.bat**, or the full command above. It starts PowerShell with `-ExecutionPolicy Bypass` for that one run only.
+- **Windows SmartScreen warning.** If the files came from a download, right-click each file, choose Properties, and tick **Unblock**. You can also open the script in Notepad and read it first. It is plain text.
+- **The window closes too fast.** Run it from a terminal, or look in the report file next to the script.
+- **No admin password on the seller's laptop.** Choose No at the admin prompt. The script still runs with fewer checks.
+- **Temperature shows n/a.** Some laptops do not expose a temperature sensor to Windows. Feel the chassis and listen to the fan, or use a monitor such as HWiNFO.
+- **Drive details missing.** NVMe drives and drives in RAID mode do not expose the SATA SMART table. The script falls back to Windows' own wear and temperature numbers.
+
+## Privacy
+
+The report contains the laptop's serial number and basic hardware details. It contains no files, passwords, or browsing data. Nothing is sent anywhere. The script works fully offline.
+
+## Requirements
+
+Windows 10 or 11 with the built-in Windows PowerShell 5.1. Nothing to install.
+
+## Contributing
+
+Ideas and fixes are welcome. Useful additions: more SMART attributes for other drive brands, AMD-specific checks, translations, and checks for other brands' management software.
+
+## Licence
+
+MIT. See the `LICENSE` file.
