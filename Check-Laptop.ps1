@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Used / refurbished laptop check for Windows 10 and 11 (v4.0).
+    Used / refurbished laptop check for Windows 10 and 11 (v4.1).
 
 .DESCRIPTION
     Read-only health check to run BEFORE you buy a second-hand laptop:
@@ -42,7 +42,7 @@ param(
     [string]$OutDir
 )
 
-$ScriptVersion = '4.0'
+$ScriptVersion = '4.1'
 $ErrorActionPreference = 'SilentlyContinue'
 
 # ---------- 0. Administrator + report file ----------
@@ -106,6 +106,10 @@ function Ask-YN($prompt) {
 }
 
 function Test-OnBattery {
+    # Most reliable: ask the battery driver whether mains power is connected.
+    $bs = Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus | Select-Object -First 1
+    if ($bs -and $null -ne $bs.PowerOnline) { return (-not $bs.PowerOnline) }
+    # Fallback: Win32_Battery status codes (1 = discharging, 4 = low, 5 = critical)
     $b = Get-CimInstance Win32_Battery | Select-Object -First 1
     if (-not $b) { return $false }
     return ($b.BatteryStatus -in 1, 4, 5)
@@ -115,7 +119,7 @@ function Open-Tool($file) {
     $p = $null
     if ($PSScriptRoot) { $p = Join-Path $PSScriptRoot "tools\$file" }
     if ($p -and (Test-Path $p)) { Start-Process $p }
-    else { Note "(tools\$file not found next to the script - skipped)" }
+    else { Note "(tools\$file not found next to the script - skipped. Keep the whole folder together, including 'tools'.)" }
 }
 
 function Get-TempC {
@@ -430,18 +434,18 @@ if (-not $SkipStress) {
 if (-not $SkipManual) {
     Header "9. HANDS-ON CHECKLIST  (y = works, n = problem, s = skip / not fitted)"
     $items = @(
-        @{ Q = 'Keyboard: every key types (and the backlight works)';     Tool = 'keyboard-test.html'; Tip = 'Opening the keyboard test page...' },
-        @{ Q = 'Screen: no dead pixels, stains or uneven backlight';      Tool = 'screen-test.html';   Tip = 'Opening the screen test page (press Start, then click through the colours)...' },
-        @{ Q = 'Trackpad and both buttons work (and touchscreen, if any)' },
-        @{ Q = 'Every USB / HDMI / audio port works' },
-        @{ Q = 'Speakers and microphone work' },
-        @{ Q = 'Webcam shows a picture' },
-        @{ Q = 'Fingerprint reader works (if fitted)' },
-        @{ Q = 'Hinges are firm: no creaking, cracks or wobble; lid closes flat' },
-        @{ Q = 'Case is straight: no cracks, bulging bottom (swollen battery), missing screws' },
-        @{ Q = 'Fan runs and is not grinding or screaming' },
-        @{ Q = 'Charger and cable are fine: plug fits snugly, battery charges' },
-        @{ Q = 'BIOS opens with NO password (press F10 or F2 at startup)' }
+        @{ N = 'Keyboard';          Q = 'Keyboard: every key types (and the backlight works)';     Tool = 'keyboard-test.html'; Tip = 'Opening the keyboard test page...' },
+        @{ N = 'Screen';            Q = 'Screen: no dead pixels, stains or uneven backlight';      Tool = 'screen-test.html';   Tip = 'Opening the screen test page (press Start, then click through the colours)...' },
+        @{ N = 'Trackpad / buttons'; Q = 'Trackpad and both buttons work (and touchscreen, if any)' },
+        @{ N = 'Ports';             Q = 'Every USB / HDMI / audio port works' },
+        @{ N = 'Speakers / mic';    Q = 'Speakers and microphone work' },
+        @{ N = 'Webcam picture';    Q = 'Webcam shows a picture' },
+        @{ N = 'Fingerprint reader'; Q = 'Fingerprint reader works (if fitted)' },
+        @{ N = 'Hinges / lid';      Q = 'Hinges are firm: no creaking, cracks or wobble; lid closes flat' },
+        @{ N = 'Case condition';    Q = 'Case is straight: no cracks, bulging bottom (swollen battery), missing screws' },
+        @{ N = 'Fan noise';         Q = 'Fan runs and is not grinding or screaming' },
+        @{ N = 'Charger / cable';   Q = 'Charger and cable are fine: plug fits snugly, battery charges' },
+        @{ N = 'BIOS password';     Q = 'BIOS opens with NO password (press F10 or F2 at startup)' }
     )
     foreach ($it in $items) {
         Write-Host ""
@@ -452,9 +456,9 @@ if (-not $SkipManual) {
         }
         $a = Read-Host "  Result (y/n/s)"
         switch -Regex ($a) {
-            '^(y|yes)$' { Say $it.Q "OK" "PASS" }
-            '^(n|no)$'  { Say $it.Q "PROBLEM" "FAIL" }
-            default     { Say $it.Q "skipped" $null }
+            '^(y|yes)$' { Say $it.N "OK" "PASS" }
+            '^(n|no)$'  { Say $it.N "PROBLEM" "FAIL" }
+            default     { Say $it.N "skipped" $null }
         }
     }
 }
