@@ -1,24 +1,28 @@
 <#
 .SYNOPSIS
-    Used / refurbished laptop check for Windows 10 and 11 (v4.1).
+    Used / refurbished laptop check for Windows 10 and 11 (v4.2).
 
 .DESCRIPTION
     Read-only health check to run BEFORE you buy a second-hand laptop:
-    identity, battery, drive health (full SMART), company/owner locks, crash history,
-    hardware present, optional disk-speed and CPU stress tests, and a hands-on checklist.
+    identity, battery, drive health (SMART), company/owner locks, crash history,
+    hardware present, disk-speed and CPU stress tests.
+    Fully hands-off: the only interaction is the Windows admin prompt (UAC).
     Saves a text report next to the script. Installs nothing and changes no settings.
 
+.PARAMETER Full
+    Longer run: 90-second CPU stress test and the full SMART table.
+
 .PARAMETER Yes
-    Run the optional disk-speed and stress tests without asking.
+    No longer needed (the run never asks questions). Accepted so old commands still work.
 
 .PARAMETER SkipSpeedTest
     Skip the disk-speed test (writes and deletes a 256 MB temp file).
 
 .PARAMETER SkipStress
-    Skip the 60-second CPU stress test.
+    Skip the CPU stress test (30 seconds, 90 with -Full).
 
 .PARAMETER SkipManual
-    Skip the interactive hands-on checklist (keyboard, screen, ports...).
+    No longer needed (the hands-on checklist is not in the terminal). Accepted so old commands still work.
 
 .PARAMETER NoElevate
     Do not ask for Administrator rights. Some checks will be skipped.
@@ -30,27 +34,37 @@
     powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1 -Yes -SkipManual
+    powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1 -Full
 #>
 [CmdletBinding()]
 param(
+    [switch]$Full,
     [switch]$Yes,
     [switch]$SkipSpeedTest,
     [switch]$SkipStress,
     [switch]$SkipManual,
     [switch]$NoElevate,
-    [string]$OutDir
+    [string]$OutDir,
+    # Internal: set only by the script's own elevated relaunch, so that window waits for one key at the end.
+    [Parameter(DontShow)][switch]$LaunchedElevated
 )
 
-$ScriptVersion = '4.1'
+$ScriptVersion = '4.2'
 $ErrorActionPreference = 'SilentlyContinue'
+# -Yes and -SkipManual are accepted for old instructions but do nothing: the run never asks questions.
+
+# Exit code that tells Run-Check.bat "the elevated window has taken over, close the launcher".
+$HandOffExitCode = 99
 
 # ---------- 0. Administrator + report file ----------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $NoElevate) {
     Write-Host "Not running as Administrator - asking Windows to restart this script as Admin..." -ForegroundColor Yellow
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+    # No -NoExit: never leave an interactive Administrator shell open on someone else's laptop.
+    # -LaunchedElevated makes the new window wait for one key at the end instead, then close.
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-LaunchedElevated')
     foreach ($k in $PSBoundParameters.Keys) {
+        if ($k -eq 'LaunchedElevated') { continue }   # already added above
         $v = $PSBoundParameters[$k]
         if ($v -is [System.Management.Automation.SwitchParameter]) {
             if ($v.IsPresent) { $argList += "-$k" }
@@ -61,12 +75,15 @@ if (-not $isAdmin -and -not $NoElevate) {
     }
     try {
         Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList $argList -ErrorAction Stop
-        exit
+        exit $HandOffExitCode
     } catch {
         Write-Host "Admin was declined. Continuing with LIMITED checks (no full SMART, event logs or BitLocker)." -ForegroundColor Yellow
         Write-Host ""
     }
 }
+
+$runTimer = [Diagnostics.Stopwatch]::StartNew()
+try { $Host.UI.RawUI.WindowTitle = 'Used Laptop Check' } catch {}
 
 $serialForName = ((Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', '')
 if (-not $serialForName) { $serialForName = 'unknown' }
@@ -92,18 +109,13 @@ function Say($label, $value, $status) {
         'PASS' { $color = 'Green';  $script:cPass++ }
         'WARN' { $color = 'Yellow'; $script:cWarn++ }
         'FAIL' { $color = 'Red';    $script:cFail++ }
+        'INFO' { $color = 'Gray' }   # unknown / not judged: never moves the verdict
     }
     $tag = if ($status) { "[$status]" } else { "      " }
     Write-Host ("{0} {1,-26} {2}" -f $tag, $label, $value) -ForegroundColor $color
 }
 function Header($t) { Write-Host ""; Write-Host "=== $t ===" -ForegroundColor Cyan }
 function Note($t)   { Write-Host "      $t" -ForegroundColor DarkGray }
-
-function Ask-YN($prompt) {
-    if ($Yes) { Write-Host "$prompt (auto: yes)" -ForegroundColor DarkGray; return $true }
-    $a = Read-Host "$prompt (y/n)"
-    return ($a -match '^(y|yes)$')
-}
 
 function Test-OnBattery {
     # Most reliable: ask the battery driver whether mains power is connected.
@@ -115,34 +127,45 @@ function Test-OnBattery {
     return ($b.BatteryStatus -in 1, 4, 5)
 }
 
-function Open-Tool($file) {
-    $p = $null
-    if ($PSScriptRoot) { $p = Join-Path $PSScriptRoot "tools\$file" }
-    if ($p -and (Test-Path $p)) { Start-Process $p }
-    else { Note "(tools\$file not found next to the script - skipped. Keep the whole folder together, including 'tools'.)" }
+# One stress-test sample: load, clock and temperature from a SINGLE Get-Counter call (about 1 s),
+# so samples can be taken every 2 s. Falls back to CIM when a counter is missing
+# (e.g. no thermal zone, or a non-English Windows with localized counter names).
+$script:ctrOK = $true; $script:thermCtrOK = $true
+function Get-StressSample {
+    $r = @{ Load = $null; Clock = $null; Temp = $null }
+    if ($script:ctrOK) {
+        $paths = @('\Processor Information(_Total)\Processor Frequency',
+                   '\Processor Information(_Total)\% Processor Performance',
+                   '\Processor(_Total)\% Processor Time')
+        if ($script:thermCtrOK) { $paths += '\Thermal Zone Information(*)\Temperature' }
+        try {
+            $s = (Get-Counter -Counter $paths -ErrorAction Stop).CounterSamples
+            $base = ($s | Where-Object { $_.Path -like '*\processor frequency' }).CookedValue
+            $perf = ($s | Where-Object { $_.Path -like '*\% processor performance' }).CookedValue
+            $load = ($s | Where-Object { $_.Path -like '*\% processor time' }).CookedValue
+            if ($base -and $perf) { $r.Clock = [math]::Round($base * $perf / 100) }
+            if ($null -ne $load)  { $r.Load = [math]::Round($load) }
+            if ($script:thermCtrOK) {
+                $k = ($s | Where-Object { $_.Path -like '*\temperature' } | Measure-Object CookedValue -Maximum).Maximum
+                if ($k -gt 200) { $r.Temp = [math]::Round($k - 273.15) } else { $script:thermCtrOK = $false }
+            }
+        } catch {
+            # Drop the thermal counter first; if it was already dropped, stop using counters at all.
+            if ($script:thermCtrOK) { $script:thermCtrOK = $false } else { $script:ctrOK = $false }
+        }
+    }
+    if ($null -eq $r.Load)  { $r.Load  = (Get-CimInstance Win32_Processor | Select-Object -First 1).LoadPercentage }
+    if ($null -eq $r.Clock) { $r.Clock = (Get-CimInstance Win32_Processor | Select-Object -First 1).CurrentClockSpeed }
+    if ($null -eq $r.Temp -and -not $script:thermCtrOK) {
+        try {
+            $tz = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1
+            if ($tz) { $r.Temp = [math]::Round(($tz.CurrentTemperature / 10) - 273.15) }
+        } catch {}
+    }
+    return $r
 }
 
-function Get-TempC {
-    try {
-        $c = Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction Stop
-        $k = ($c.CounterSamples | Measure-Object CookedValue -Maximum).Maximum
-        if ($k -gt 200) { return [math]::Round($k - 273.15) }
-    } catch {}
-    try {
-        $tz = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1
-        if ($tz) { return [math]::Round(($tz.CurrentTemperature / 10) - 273.15) }
-    } catch {}
-    return $null
-}
-function Get-ClockMHz {
-    try {
-        $s = (Get-Counter '\Processor Information(_Total)\Processor Frequency', '\Processor Information(_Total)\% Processor Performance' -ErrorAction Stop).CounterSamples
-        $base = ($s | Where-Object { $_.Path -like '*processor frequency' }).CookedValue
-        $perf = ($s | Where-Object { $_.Path -like '*% processor performance' }).CookedValue
-        if ($base -and $perf) { return [math]::Round($base * $perf / 100) }
-    } catch {}
-    return (Get-CimInstance Win32_Processor | Select-Object -First 1).CurrentClockSpeed
-}
+function Format-Elapsed($ts) { return ('{0}:{1:00}' -f [int][math]::Floor($ts.TotalMinutes), $ts.Seconds) }
 
 Write-Host "USED LAPTOP CHECK v$ScriptVersion  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')  -  Admin: $isAdmin" -ForegroundColor Cyan
 if ($reportPath) { Note "Report will be saved to: $reportPath" }
@@ -166,8 +189,13 @@ Get-CimInstance Win32_VideoController | ForEach-Object {
     Say "Graphics" "$($_.Name)  $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate) Hz"
 }
 Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
-    $n = -join ($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ })
-    Say "Screen" $(if ($n) { $n } else { 'unnamed panel' })
+    # EDID strings arrive as zero-padded byte arrays; built-in panels often report no friendly name.
+    # Filter with -gt 0, not -ne 0: a $null array pipes one $null, which would become a NUL character.
+    $n    = (-join ($_.UserFriendlyName | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })).Trim()
+    $mfr  = (-join ($_.ManufacturerName | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })).Trim()
+    $prod = (-join ($_.ProductCodeID    | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })).Trim()
+    $shown = if ($n) { $n } elseif ($mfr -or $prod) { "$mfr $prod (maker/product code, no name reported)".Trim() } else { 'Built-in panel (no name reported)' }
+    Say "Screen" $shown
 }
 Say "Windows" "$($os.Caption) build $($os.BuildNumber), installed $($os.InstallDate.ToString('yyyy-MM-dd'))"
 if ($os.Caption -match 'Enterprise') { Say "Edition note" "Enterprise edition = often an ex-company laptop (check locks below)" "WARN" }
@@ -180,34 +208,49 @@ if ($lic.LicenseStatus -eq 1) { Say "Activation" "Activated" "PASS" } else { Say
 
 # ---------- 3. Battery ----------
 Header "3. BATTERY"
-$design = 0; $full = 0; $cycles = $null
+# NOTE: PowerShell variable names are case-insensitive. Never reuse a parameter name ($full would
+# overwrite the -Full switch and silently fail to convert): battery variables use a $bat prefix.
+$batDesign = 0; $batFull = 0; $cycles = $null; $capSource = $null
 $xml = Join-Path $env:TEMP "battery-check.xml"
-powercfg /batteryreport /output $xml /xml | Out-Null
-if (Test-Path $xml) {
-    $raw    = Get-Content $xml -Raw
-    $design = [int]([regex]::Match($raw, '<DesignCapacity>(\d+)</DesignCapacity>').Groups[1].Value)
-    $full   = [int]([regex]::Match($raw, '<FullChargeCapacity>(\d+)</FullChargeCapacity>').Groups[1].Value)
-    $cycles = [regex]::Match($raw, '<CycleCount>(\d+)</CycleCount>').Groups[1].Value
-    Remove-Item $xml -Force
+try {
+    powercfg /batteryreport /output $xml /xml | Out-Null
+    if (Test-Path -LiteralPath $xml) {
+        $raw = Get-Content -LiteralPath $xml -Raw
+        $m = [regex]::Match($raw, '<DesignCapacity>(\d+)</DesignCapacity>');         if ($m.Success) { $batDesign = [long]$m.Groups[1].Value }
+        $m = [regex]::Match($raw, '<FullChargeCapacity>(\d+)</FullChargeCapacity>'); if ($m.Success) { $batFull   = [long]$m.Groups[1].Value }
+        $m = [regex]::Match($raw, '<CycleCount>(\d+)</CycleCount>');                 if ($m.Success) { $cycles    = $m.Groups[1].Value }
+        if ($batDesign -gt 0 -and $batFull -gt 0) { $capSource = 'powercfg' }
+    }
+} catch {} finally {
+    if (Test-Path -LiteralPath $xml) { Remove-Item -LiteralPath $xml -Force }
+}
+# Fallback: the battery driver's own numbers (BatteryStaticData may need Administrator).
+$bsd = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1
+if (-not $capSource) {
+    $fcc = Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity | Select-Object -First 1
+    if ($batFull   -le 0 -and $fcc.FullChargedCapacity -gt 0) { $batFull   = [long]$fcc.FullChargedCapacity }
+    if ($batDesign -le 0 -and $bsd.DesignedCapacity    -gt 0) { $batDesign = [long]$bsd.DesignedCapacity }
+    if ($batDesign -gt 0 -and $batFull -gt 0) { $capSource = 'battery driver (root\wmi)' }
 }
 if (-not $cycles) {
     $cc = Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount | Select-Object -First 1
     if ($cc) { $cycles = [string]$cc.CycleCount }
 }
-if ($design -gt 0) {
-    $pct = [math]::Round(100 * $full / $design)
+$batPresent = [bool](Get-CimInstance Win32_Battery) -or [bool]$bsd -or $batDesign -gt 0 -or $batFull -gt 0
+if ($capSource) {
+    $pct = [math]::Round(100 * $batFull / $batDesign)
     if ($pct -gt 100) { $pct = 100 }
-    Say "Design capacity" "$design mWh"
-    Say "Full charge now" "$full mWh"
+    Say "Design capacity" "$batDesign mWh"
+    Say "Full charge now" "$batFull mWh  (source: $capSource)"
     $st = if ($pct -ge 80) { 'PASS' } elseif ($pct -ge 60) { 'WARN' } else { 'FAIL' }
     Say "Battery health" "$pct %  (80+ good, 60-80 fair, <60 replace)" $st
     if ($cycles) { Say "Cycle count" $cycles $(if ([int]$cycles -lt 500) { 'PASS' } else { 'WARN' }) }
-} elseif (Get-CimInstance Win32_Battery) {
-    Say "Battery" "Detected, but capacity data is unreadable" "WARN"
+} elseif ($batPresent) {
+    Say "Battery" "Battery capacity unreadable on this laptop" "INFO"
+    if ($cycles) { Say "Cycle count" $cycles $(if ([int]$cycles -lt 500) { 'PASS' } else { 'WARN' }) }
 } else {
     Say "Battery" "No battery detected (missing, dead or a desktop)" "FAIL"
 }
-$bsd = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1
 if ($bsd) { Say "Battery model" "$($bsd.ManufactureName) $($bsd.DeviceName)" }
 $b = Get-CimInstance Win32_Battery | Select-Object -First 1
 if ($b) { Say "Charge now" "$($b.EstimatedChargeRemaining) %  ($(if (Test-OnBattery) { 'on battery' } else { 'on AC power' }))" }
@@ -230,7 +273,7 @@ Get-PhysicalDisk | Where-Object { $_.BusType -ne 'USB' } | ForEach-Object {
 
 # Full SMART table (SATA drives, needs Administrator) - the same data CrystalDiskInfo shows
 Write-Host ""
-Note "SMART attributes (SATA drives):"
+Note $(if ($Full) { "SMART attributes (SATA drives):" } else { "SMART attributes (SATA drives) - only problems shown; use -Full for the whole table:" })
 $smartDrives = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_ATAPISmartData)
 if ($smartDrives.Count -eq 0) {
     Say "Full SMART" "Not available (NVMe drive, RAID mode, or not Administrator)" "WARN"
@@ -238,6 +281,7 @@ if ($smartDrives.Count -eq 0) {
     $names = @{ 5='Reallocated sectors'; 9='Power-on hours'; 12='Power cycles'; 177='Wear leveling (life left)'; 187='Uncorrectable errors';
                 194='Temperature'; 196='Reallocation events'; 197='Pending sectors'; 198='Offline uncorrectable'; 199='CRC errors';
                 231='SSD life left'; 233='Media wearout' }
+    $smartRead = 0; $smartBad = 0
     foreach ($sd in $smartDrives) {
         $d = $sd.VendorSpecific
         if (-not $d) { continue }
@@ -261,9 +305,12 @@ if ($smartDrives.Count -eq 0) {
                 231 { $shown = "$cur % left (normalized)"; $status = if ($cur -ge 50) { 'PASS' } else { 'WARN' } }
                 233 { $shown = "$cur % left (normalized)"; $status = if ($cur -ge 50) { 'PASS' } else { 'WARN' } }
             }
-            Say $names[$id] $shown $status
+            $smartRead++
+            if ($status -eq 'WARN' -or $status -eq 'FAIL') { $smartBad++ }
+            if ($Full -or $status -eq 'WARN' -or $status -eq 'FAIL') { Say $names[$id] $shown $status }
         }
     }
+    if (-not $Full -and $smartRead -gt 0 -and $smartBad -eq 0) { Say "SMART attributes" "$smartRead key attributes read, no problems" "PASS" }
     $pf = Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus
     if ($pf) {
         $bad = @($pf | Where-Object { $_.PredictFailure }).Count
@@ -276,19 +323,28 @@ Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
 
 # Disk speed test (write only - read speed right after writing is served from cache)
 Write-Host ""
-if (-not $SkipSpeedTest -and (Ask-YN "Run a quick disk speed test (writes and deletes a 256 MB temp file)?")) {
+if ($SkipSpeedTest) {
+    Note "Disk speed test skipped (-SkipSpeedTest)."
+} else {
+    Note "Disk speed test: writing and deleting a 256 MB temp file..."
     $f = Join-Path $env:TEMP 'disktest.bin'
-    $buf = New-Object byte[] (4MB)
-    (New-Object Random).NextBytes($buf)
+    $fs = $null
     try {
+        $buf = New-Object byte[] (4MB)
+        (New-Object Random).NextBytes($buf)
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $fs = [IO.File]::Create($f)
-        1..64 | ForEach-Object { $fs.Write($buf, 0, $buf.Length) }
-        $fs.Flush($true); $fs.Close(); $sw.Stop()
+        for ($n = 0; $n -lt 64; $n++) { $fs.Write($buf, 0, $buf.Length) }
+        $fs.Flush($true); $fs.Close(); $fs = $null; $sw.Stop()
         $w = [math]::Round(256 / $sw.Elapsed.TotalSeconds)
         Say "Write speed" "$w MB/s  (healthy SATA SSD: 200+, NVMe: 500+)" $(if ($w -ge 150) { 'PASS' } elseif ($w -ge 60) { 'WARN' } else { 'FAIL' })
-    } catch { Say "Speed test" "Could not run" "WARN" }
-    Remove-Item $f -Force
+    } catch {
+        Say "Speed test" "Could not run" "WARN"
+    } finally {
+        # Always remove the temp file, even if the write failed half-way.
+        if ($fs) { try { $fs.Dispose() } catch {} }
+        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
+    }
 }
 
 # ---------- 5. Locks ----------
@@ -384,84 +440,80 @@ if ([int]$os.BuildNumber -lt 22000) {
 }
 
 # ---------- 8. CPU stress test ----------
-Header "8. CPU STRESS TEST (60 seconds - laptop must be PLUGGED IN)"
-if (-not $SkipStress) {
-    $run = Ask-YN "Run the 60-second CPU stress test? (plug in the charger first)"
-    if ($run -and (Test-OnBattery)) {
-        if ($Yes) {
-            Say "Power source" "On battery - results will be unreliable" "WARN"
-        } else {
-            for ($try = 0; $try -lt 3 -and (Test-OnBattery); $try++) {
-                Read-Host "The laptop is on BATTERY. Plug in the charger, then press Enter" | Out-Null
-            }
-            if (Test-OnBattery) { Say "Power source" "Still on battery - results will be unreliable" "WARN" }
+$stressSec = if ($Full) { 90 } else { 30 }
+Header "8. CPU STRESS TEST ($stressSec seconds - best with the charger PLUGGED IN)"
+if ($SkipStress) {
+    Note "Skipped (-SkipStress)."
+} else {
+    $pool = $null; $workers = @(); $sync = $null; $clocks = @(); $maxT = 0; $onBattStart = $false
+    try {
+        $onBattStart = Test-OnBattery
+        if ($onBattStart) { Say "Power source" "On battery - running anyway; the clock result will not be judged" "INFO" }
+
+        # One runspace per logical CPU, all inside this process. The pool is opened BEFORE the timer
+        # starts, so start-up cost does not skew the first clock samples (Start-Job spawned a
+        # powershell.exe per thread). Each worker also has its own deadline in case cleanup fails.
+        # The work is SHA-256 over an in-memory buffer: one .NET call loops natively, so threads do
+        # not stall each other on garbage collection the way a PowerShell math loop does
+        # (measured: ~100% load vs ~75-85% for a [math]::Sqrt loop). Nothing is written to disk.
+        $threads = [int]$cpu.NumberOfLogicalProcessors
+        if ($threads -lt 1) { $threads = [Environment]::ProcessorCount }
+        $sync = [hashtable]::Synchronized(@{ Stop = $false })
+        $burn = {
+            param($sync, $maxSeconds)
+            $end = [DateTime]::UtcNow.AddSeconds($maxSeconds)
+            $h = [Security.Cryptography.SHA256]::Create()
+            $buf = New-Object byte[] (1MB)
+            try {
+                while (-not $sync.Stop -and [DateTime]::UtcNow -lt $end) { [void]$h.ComputeHash($buf) }
+            } finally { $h.Dispose() }
         }
+        $pool = [RunspaceFactory]::CreateRunspacePool($threads, $threads)
+        $pool.Open()
+        for ($n = 0; $n -lt $threads; $n++) {
+            $ps = [PowerShell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript($burn).AddArgument($sync).AddArgument($stressSec + 15)
+            $workers += [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke() }
+        }
+        Note "Loading all $threads threads. Sampling clock and temperature every 2 seconds..."
+
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        for ($next = 2; $next -le $stressSec; $next += 2) {
+            $wait = $next - $sw.Elapsed.TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
+            elseif ($wait -lt -2) { continue }   # running late: skip this slot instead of bunching samples
+            $smp = Get-StressSample
+            if ($smp.Clock) { $clocks += $smp.Clock }
+            if ($smp.Temp -gt $maxT) { $maxT = $smp.Temp }
+            Write-Host ("   {0,3}s  load {1,3}%  clock {2} MHz  temp {3}" -f $next, $smp.Load, $smp.Clock, $(if ($smp.Temp) { "$($smp.Temp) C" } else { 'n/a' }))
+        }
+    } catch {
+        Say "Stress test" "Could not run ($($_.Exception.Message))" "INFO"
+    } finally {
+        if ($sync) { $sync.Stop = $true }
+        foreach ($w in $workers) { try { $w.PS.Stop() } catch {}; try { $w.PS.Dispose() } catch {} }
+        if ($pool) { try { $pool.Close(); $pool.Dispose() } catch {} }
     }
-    if ($run) {
-        $threads = $cpu.NumberOfLogicalProcessors
-        $jobs = @()
-        $clocks = @(); $maxT = 0
-        try {
-            $jobs = 1..$threads | ForEach-Object {
-                Start-Job -ScriptBlock { $end = (Get-Date).AddSeconds(66); while ((Get-Date) -lt $end) { [math]::Sqrt(12345.678) | Out-Null } }
-            }
-            $sw = [Diagnostics.Stopwatch]::StartNew()
-            while ($sw.Elapsed.TotalSeconds -lt 60) {
-                Start-Sleep -Seconds 4
-                $load = (Get-CimInstance Win32_Processor | Select-Object -First 1).LoadPercentage
-                $clk  = Get-ClockMHz
-                $t    = Get-TempC
-                $clocks += $clk
-                if ($t -gt $maxT) { $maxT = $t }
-                $elapsed = [int]$sw.Elapsed.TotalSeconds
-                Write-Host ("   {0,3}s  load {1,3}%  clock {2} MHz  temp {3}" -f $elapsed, $load, $clk, $(if ($t) { "$t C" } else { 'n/a' }))
-            }
-        } finally {
-            if ($jobs) { $jobs | Stop-Job; $jobs | Remove-Job -Force }
-        }
+
+    if ($clocks.Count -gt 0) {
+        $onBatt = $onBattStart -or (Test-OnBattery)
         $first = ($clocks | Select-Object -First 3 | Measure-Object -Average).Average
         $last  = ($clocks | Select-Object -Last 3  | Measure-Object -Average).Average
         if ($first -and $last) {
-            Say "Clock start -> end" "$([math]::Round($first)) -> $([math]::Round($last)) MHz" $(if ($last -lt ($first * 0.6)) { 'WARN' } else { 'PASS' })
+            $clkText = "$([math]::Round($first)) -> $([math]::Round($last)) MHz"
+            if ($onBatt) { Say "Clock start -> end" "$clkText  (on battery, not judged)" "INFO" }
+            else { Say "Clock start -> end" $clkText $(if ($last -lt ($first * 0.6)) { 'WARN' } else { 'PASS' }) }
         }
         if ($maxT -gt 0) { Say "Peak temp" "$maxT C" $(if ($maxT -ge 95) { 'FAIL' } elseif ($maxT -ge 85) { 'WARN' } else { 'PASS' }) }
         else { Say "Peak temp" "Not readable on this laptop - feel the chassis, listen to the fan" "WARN" }
         Note "Did it freeze, restart, or sound like grinding? That is a FAIL."
     }
-} else { Note "Skipped (-SkipStress)." }
+}
 
 # ---------- 9. Hands-on checklist ----------
-if (-not $SkipManual) {
-    Header "9. HANDS-ON CHECKLIST  (y = works, n = problem, s = skip / not fitted)"
-    $items = @(
-        @{ N = 'Keyboard';          Q = 'Keyboard: every key types (and the backlight works)';     Tool = 'keyboard-test.html'; Tip = 'Opening the keyboard test page...' },
-        @{ N = 'Screen';            Q = 'Screen: no dead pixels, stains or uneven backlight';      Tool = 'screen-test.html';   Tip = 'Opening the screen test page (press Start, then click through the colours)...' },
-        @{ N = 'Trackpad / buttons'; Q = 'Trackpad and both buttons work (and touchscreen, if any)' },
-        @{ N = 'Ports';             Q = 'Every USB / HDMI / audio port works' },
-        @{ N = 'Speakers / mic';    Q = 'Speakers and microphone work' },
-        @{ N = 'Webcam picture';    Q = 'Webcam shows a picture' },
-        @{ N = 'Fingerprint reader'; Q = 'Fingerprint reader works (if fitted)' },
-        @{ N = 'Hinges / lid';      Q = 'Hinges are firm: no creaking, cracks or wobble; lid closes flat' },
-        @{ N = 'Case condition';    Q = 'Case is straight: no cracks, bulging bottom (swollen battery), missing screws' },
-        @{ N = 'Fan noise';         Q = 'Fan runs and is not grinding or screaming' },
-        @{ N = 'Charger / cable';   Q = 'Charger and cable are fine: plug fits snugly, battery charges' },
-        @{ N = 'BIOS password';     Q = 'BIOS opens with NO password (press F10 or F2 at startup)' }
-    )
-    foreach ($it in $items) {
-        Write-Host ""
-        Write-Host "  $($it.Q)" -ForegroundColor White
-        if ($it.Tool) {
-            $o = Read-Host "  Open the test page? (y/n)"
-            if ($o -match '^(y|yes)$') { Note $it.Tip; Open-Tool $it.Tool }
-        }
-        $a = Read-Host "  Result (y/n/s)"
-        switch -Regex ($a) {
-            '^(y|yes)$' { Say $it.N "OK" "PASS" }
-            '^(n|no)$'  { Say $it.N "PROBLEM" "FAIL" }
-            default     { Say $it.N "skipped" $null }
-        }
-    }
-}
+# TODO: the hands-on checklist (keyboard, screen, trackpad, ports, speakers, webcam, fingerprint,
+# hinges, case, fan, charger, BIOS password) moves to the HTML report, with links to tools\*.html.
 
 # ---------- Summary ----------
 Header "SUMMARY"
@@ -473,12 +525,24 @@ if ($script:cFail -gt 0) {
 } else {
     Write-Host "   All checks passed." -ForegroundColor Green
 }
-if ($SkipManual) { Write-Host "   Hands-on checks were skipped: do keyboard, screen, ports, speakers, hinges and the BIOS password by hand." -ForegroundColor Cyan }
+Write-Host "   Still check by hand: keyboard, screen, trackpad, ports, speakers, hinges, fan, charger and the BIOS password." -ForegroundColor Cyan
 Write-Host "   Before paying: get a receipt with the serial number, and the warranty in writing." -ForegroundColor Cyan
+$runTimer.Stop()
+Write-Host "   Total time: $(Format-Elapsed $runTimer.Elapsed)" -ForegroundColor DarkGray
 if ($reportPath) {
     Write-Host "   Full report saved: $reportPath" -ForegroundColor DarkGray
     Write-Host "   (It contains the laptop's serial number - share it carefully.)" -ForegroundColor DarkGray
     Stop-Transcript | Out-Null
 }
 Write-Host ""
-if (-not $Yes) { Read-Host "Press Enter to close" | Out-Null }
+Write-Host "Check finished. Scroll up to read the results." -ForegroundColor Green
+# Only the window this script opened for itself waits; in an existing terminal the prompt simply returns,
+# and a non-elevated run from Run-Check.bat is kept open by the .bat.
+if ($LaunchedElevated) {
+    Write-Host "Press any key to close this window." -ForegroundColor Green
+    try {
+        # Throw away keys pressed during the run (e.g. while testing the keyboard), so the window does not close by accident.
+        while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
+        [void][Console]::ReadKey($true)
+    } catch {}
+}
