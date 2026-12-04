@@ -32,6 +32,13 @@
 .PARAMETER OutDir
     Folder for the report files. Default: the script's folder, else %TEMP%.
 
+.PARAMETER FromJson
+    Do not run the checks: build the HTML report from a saved results file (a report-*.json, or one of
+    the samples in test\) and open it. The .html is written next to the .json, or into -OutDir.
+
+.PARAMETER NoOpen
+    Do not open the HTML report in the browser at the end.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1
 
@@ -47,6 +54,8 @@ param(
     [switch]$SkipManual,
     [switch]$NoElevate,
     [string]$OutDir,
+    [string]$FromJson,
+    [switch]$NoOpen,
     # Internal: set only by the script's own elevated relaunch, so that window waits for one key at the end.
     [Parameter(DontShow)][switch]$LaunchedElevated
 )
@@ -60,7 +69,7 @@ $HandOffExitCode = 99
 
 # ---------- 0. Administrator ----------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin -and -not $NoElevate) {
+if (-not $isAdmin -and -not $NoElevate -and -not $FromJson) {
     Write-Host "Not running as Administrator - asking Windows to restart this script as Admin..." -ForegroundColor Yellow
     # No -NoExit: never leave an interactive Administrator shell open on someone else's laptop.
     # -LaunchedElevated makes the new window wait for one key at the end instead, then close.
@@ -88,7 +97,7 @@ $runTimer = [Diagnostics.Stopwatch]::StartNew()
 $runStarted = Get-Date
 try { $Host.UI.RawUI.WindowTitle = 'Used Laptop Check' } catch {}
 
-$serialForName = ((Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', '')
+$serialForName = if ($FromJson) { '' } else { ((Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', '') }
 if (-not $serialForName) { $serialForName = 'unknown' }
 $reportBase = "report-$serialForName-$(Get-Date -Format 'yyyyMMdd-HHmm')"
 
@@ -246,6 +255,8 @@ function Remove-TempFiles {
 #   any Major the seller can fix          -> Only if the seller fixes it
 #   any other Major / Minor issue         -> OK, use this to haggle
 #   nothing                               -> Looks good
+# MIRRORED by combineVerdict() in templates\report.html (the HTML report adds the hands-on answers):
+# change both together.
 function Get-Verdict {
     $issues = @()
     for ($i = 0; $i -lt $script:Results.Count; $i++) {
@@ -368,7 +379,7 @@ function Save-Reports($verdict) {
     foreach ($k in $facts.Keys) { $L.Add(("  {0,-15} {1}" -f $k, $facts[$k])) }
     $L.Add('')
     $L.Add((Get-HandCheckLine))
-    $L.Add("Every result is in $reportBase.json. This report contains the laptop's serial number - share it carefully.")
+    $L.Add("Every result is in $reportBase.json; $reportBase.html is the full report with the hands-on checks. This report contains the laptop's serial number - share it carefully.")
     $txt = ($L -join "`r`n") + "`r`n"
 
     $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -378,11 +389,48 @@ function Save-Reports($verdict) {
             $txtPath  = Join-Path $dir "$reportBase.txt"
             $jsonPath = Join-Path $dir "$reportBase.json"
             [IO.File]::WriteAllText($txtPath, $txt, $utf8)
-            if ($json) { [IO.File]::WriteAllText($jsonPath, $json, $utf8) } else { $jsonPath = '(not saved)' }
-            return @($txtPath, $jsonPath)
+            $htmlPath = $null
+            if ($json) {
+                [IO.File]::WriteAllText($jsonPath, $json, $utf8)
+                $htmlPath = New-HtmlReport $json (Join-Path $dir "$reportBase.html")
+            } else { $jsonPath = '(not saved)' }
+            return @($txtPath, $jsonPath, $htmlPath)
         } catch {}
     }
     return @()
+}
+
+# HTML report: templates\report.html with the results JSON and the two tool pages embedded, so the
+# page is one self-contained file that works offline. Returns the path, or $null if it could not be made.
+function New-HtmlReport([string]$JsonText, [string]$HtmlPath) {
+    try {
+        $tplPath = Join-Path $PSScriptRoot 'templates\report.html'
+        if (-not (Test-Path -LiteralPath $tplPath)) { Note "HTML report skipped: templates\report.html not found."; return $null }
+        $tpl = [IO.File]::ReadAllText($tplPath, [Text.Encoding]::UTF8)
+        $tools = [ordered]@{}
+        foreach ($t in 'keyboard', 'screen') {
+            $tp = Join-Path $PSScriptRoot "tools\$t-test.html"
+            if (Test-Path -LiteralPath $tp) { $tools[$t] = [IO.File]::ReadAllText($tp, [Text.Encoding]::UTF8) }
+        }
+        # Windows PowerShell's JSON already writes < > & as < etc.; the extra replace guards against
+        # a "</script>" ending the data block early if that ever changes.
+        $safe = { param($s) ([string]$s).Replace('</', '<\/') }
+        $toolsJson = ConvertTo-Json -InputObject $tools -Compress
+        $html = $tpl.Replace('__RESULTS_JSON__', (& $safe $JsonText)).Replace('__TOOLS_JSON__', (& $safe $toolsJson))
+        [IO.File]::WriteAllText($HtmlPath, $html, (New-Object System.Text.UTF8Encoding $false))
+        return $HtmlPath
+    } catch {
+        Note "HTML report could not be written: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+# Open the HTML report in the default browser. Through explorer.exe, so the browser starts as the
+# signed-in user, not as Administrator (Edge and Chrome warn when they run elevated).
+function Open-HtmlReport([string]$HtmlPath) {
+    if ($NoOpen -or -not $HtmlPath -or -not (Test-Path -LiteralPath $HtmlPath)) { return }
+    try { Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList "`"$HtmlPath`"" -ErrorAction Stop }
+    catch { Note "Open the report by hand: $HtmlPath" }
 }
 
 # ======================================================================================
@@ -794,6 +842,27 @@ function Test-RamSlots($Modules, [int]$Slots) {
     } else {
         Say "RAM upgrade" "$($Slots - $mods.Count) free slot(s)$solderedTxt"
     }
+}
+
+# -FromJson: rebuild the HTML report from saved results, without running any check.
+if ($FromJson) {
+    $fjExit = 1
+    try {
+        $fjPath = (Resolve-Path -LiteralPath $FromJson -ErrorAction Stop).Path
+        $fjText = [IO.File]::ReadAllText($fjPath, [Text.Encoding]::UTF8)
+        $fjData = $fjText | ConvertFrom-Json -ErrorAction Stop
+        if (-not $fjData.results) { throw "no 'results' in this file" }
+        $fjDir = if ($OutDir -and (Test-Path -LiteralPath $OutDir)) { $OutDir } else { Split-Path -Parent $fjPath }
+        $fjHtml = New-HtmlReport $fjText (Join-Path $fjDir ([IO.Path]::GetFileNameWithoutExtension($fjPath) + '.html'))
+        if ($fjHtml) {
+            Write-Host "HTML report: $fjHtml" -ForegroundColor Green
+            Open-HtmlReport $fjHtml
+            $fjExit = 0
+        }
+    } catch {
+        Write-Host "Could not build the HTML report from '$FromJson': $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+    exit $fjExit
 }
 
 Write-Host "USED LAPTOP CHECK v$ScriptVersion  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')  -  Admin: $isAdmin" -ForegroundColor Cyan
@@ -1465,6 +1534,7 @@ if ($SkipStress) {
     if ($saved.Count -gt 0) {
         Write-Host "   Report saved: $($saved[0])" -ForegroundColor DarkGray
         Write-Host "   All results:  $($saved[1])" -ForegroundColor DarkGray
+        if ($saved[2]) { Write-Host "   Web report:   $($saved[2])$(if (-not $NoOpen) { '  (opening in the browser)' })" -ForegroundColor DarkGray }
         Write-Host "   (They contain the laptop's serial number - share them carefully.)" -ForegroundColor DarkGray
     } else {
         Write-Host "   Could not save the report files (no writable folder)." -ForegroundColor Yellow
@@ -1473,6 +1543,8 @@ if ($SkipStress) {
 
 Write-Host ""
 Write-Host "Check finished. Scroll up to read the results." -ForegroundColor Green
+# The web report (verdict, hands-on checks, save button) opens in the default browser.
+if ($saved -and $saved.Count -ge 3) { Open-HtmlReport $saved[2] }
 # Only the window this script opened for itself waits; in an existing terminal the prompt simply returns,
 # and a non-elevated run from Run-Check.bat is kept open by the .bat.
 if ($LaunchedElevated) {

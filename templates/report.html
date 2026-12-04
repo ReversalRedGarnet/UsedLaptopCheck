@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No external requests at all: the page must work offline in a shop. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-src 'self' about: data:; base-uri 'none'; form-action 'none'">
+<title>Used laptop check</title>
+<!--
+  Used Laptop Check - HTML report template.
+  Check-Laptop.ps1 fills the three data blocks at the bottom (results, tools, hands-on answers) and saves
+  the result as report-<serial>-<date>.html. Everything the page shows is built by the script below from
+  those blocks, so "Save final report" can write the same file back with the answers baked in.
+-->
+<style>
+  :root {
+    --bg: #fbf7f2; --surface: #ffffff; --text: #1e1a16; --muted: #5b5249; --line: #e6dccf;
+    --good-bg: #e2f1e5; --good-fg: #1b5a2a;
+    --haggle-bg: #fff0d2; --haggle-fg: #6e4300;
+    --fix-bg: #ffe4d1; --fix-fg: #86360a;
+    --deal-bg: #fde0dd; --deal-fg: #951b1b;
+    --info-bg: #ece7e1; --info-fg: #463f37;
+    --accent: #2f5f8a;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 17px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 780px; margin: 0 auto; padding: 20px 20px 64px; }
+  h2 { font-size: 1.35rem; line-height: 1.3; margin: 0 0 14px; }
+  h3 { font-size: 1.05rem; margin: 0 0 8px; }
+  p { margin: 0 0 10px; }
+  section { margin: 0 0 36px; }
+  button { font: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .ic { width: 1.15em; height: 1.15em; flex: 0 0 auto; vertical-align: -0.2em; }
+  .muted { color: var(--muted); }
+  .small { font-size: .9rem; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* status colours: always a full soft tint + icon + word, never colour alone */
+  .t-good   { background: var(--good-bg);   color: var(--good-fg); }
+  .t-haggle { background: var(--haggle-bg); color: var(--haggle-fg); }
+  .t-fix    { background: var(--fix-bg);    color: var(--fix-fg); }
+  .t-deal   { background: var(--deal-bg);   color: var(--deal-fg); }
+  .t-info, .t-fact { background: var(--info-bg); color: var(--info-fg); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 8px; border-radius: 999px;
+          font-size: .85rem; font-weight: 600; white-space: nowrap; }
+
+  /* toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 18px; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; padding: 8px 2px; }
+  .toggle input { width: 22px; height: 22px; accent-color: var(--accent); }
+  .btn { border: 0; border-radius: 12px; padding: 11px 18px; font-weight: 600; background: var(--accent); color: #fff; }
+  .btn.secondary { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 2px var(--line); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .notice { border-radius: 12px; padding: 12px 16px; margin: 0 0 18px; font-weight: 600; }
+
+  /* verdict banner */
+  .banner { border-radius: 22px; padding: 26px 28px 24px; margin: 0 0 18px; }
+  .banner .title { display: flex; align-items: center; gap: 14px; font-size: 2.75rem; line-height: 1.1; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .banner .title .ic { width: 1em; height: 1em; }
+  .banner .reason { font-size: 1.2rem; font-weight: 600; margin: 0 0 12px; }
+  .banner .meta { font-size: 1rem; margin: 0; }
+  .banner .progress { margin: 10px 0 0; font-size: 1rem; font-weight: 600; }
+  .banner a { color: inherit; }
+
+  /* not checked */
+  .notchecked { background: var(--surface); border-radius: var(--radius); padding: 14px 18px; margin: 0 0 30px; box-shadow: inset 0 0 0 1px var(--line); }
+  .notchecked h2 { font-size: 1rem; margin: 0 0 6px; }
+  .notchecked ul { margin: 0; padding: 0; list-style: none; }
+  .notchecked li { display: flex; gap: 8px; align-items: baseline; font-size: .95rem; padding: 2px 0; color: var(--muted); }
+
+  /* issue lists */
+  .issues { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 10px; }
+  .issue { border-radius: var(--radius); padding: 14px 18px; }
+  .issue .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 4px; }
+  .issue .name { font-weight: 700; font-size: 1.05rem; }
+  .issue .value { font-size: .95rem; margin: 0 0 4px; opacity: .9; }
+  .issue .advice { margin: 0; color: var(--text); }
+  .issue .chip { background: rgba(255,255,255,.7); }
+  .empty { padding: 14px 18px; border-radius: var(--radius); }
+
+  /* ask the seller */
+  .asklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .asklist label { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border-radius: 14px;
+                   padding: 13px 16px; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; font-size: 1.05rem; }
+  .asklist input { width: 24px; height: 24px; margin: 2px 0 0; flex: 0 0 auto; accent-color: var(--good-fg); }
+  .asklist input:checked + span { color: var(--muted); text-decoration: line-through; }
+  details.more { margin: 10px 0 0; }
+  details.more > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+  /* fact cards: the only grid on the page */
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .card { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .card h3 { display: flex; align-items: center; gap: 8px; font-size: .95rem; color: var(--muted); margin: 0; text-transform: uppercase; letter-spacing: .04em; }
+  .card .big { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
+  .card .line { font-size: .95rem; }
+  .card .chip { align-self: flex-start; margin-top: 4px; }
+  .meter { height: 14px; border-radius: 999px; background: var(--info-bg); overflow: hidden; margin: 4px 0 2px; }
+  .meter > div { height: 100%; border-radius: 999px; }
+  .meter-good { background: #3e9b57; } .meter-haggle { background: #d69a1e; } .meter-deal { background: #c9463d; }
+
+  /* hands-on */
+  .hands { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .hand { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; box-shadow: inset 0 0 0 1px var(--line); }
+  .hand.flash { box-shadow: inset 0 0 0 3px var(--accent); }
+  .hand .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .hand .name { font-weight: 700; font-size: 1.1rem; }
+  .hand .how { margin: 4px 0 12px; color: var(--muted); }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice { border: 0; border-radius: 12px; padding: 10px 16px; font-weight: 600; background: var(--bg); color: var(--text);
+            box-shadow: inset 0 0 0 2px var(--line); display: inline-flex; align-items: center; gap: 8px; }
+  .choice[aria-pressed="true"] { box-shadow: none; }
+  .choice[aria-pressed="true"].c-works   { background: var(--good-bg); color: var(--good-fg); }
+  .choice[aria-pressed="true"].c-problem { background: var(--deal-bg); color: var(--deal-fg); }
+  .choice[aria-pressed="true"].c-problem.minor { background: var(--haggle-bg); color: var(--haggle-fg); }
+  .choice[aria-pressed="true"].c-absent  { background: var(--info-bg); color: var(--info-fg); }
+  .choice .ic { display: none; }
+  .choice[aria-pressed="true"] .ic { display: inline-block; }
+  .auto { border-radius: 12px; padding: 10px 14px; font-weight: 600; display: inline-flex; gap: 8px; align-items: center; }
+
+  /* full details */
+  details.section { background: var(--surface); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); margin: 0 0 10px; }
+  details.section > summary { cursor: pointer; padding: 14px 18px; font-weight: 700; display: flex; justify-content: space-between; gap: 12px; }
+  details.section > summary .muted { font-weight: 400; }
+  .rows { padding: 0 18px 12px; }
+  .row { display: grid; grid-template-columns: 9.5rem 1fr; gap: 4px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row .rname { font-weight: 600; }
+  .row .rvalue { word-break: break-word; }
+  .row .radvice { font-size: .92rem; color: var(--muted); margin-top: 2px; }
+  .row .chip { margin-bottom: 4px; }
+  table.smart { width: 100%; border-collapse: collapse; font-size: .95rem; margin: 6px 0 4px; }
+  table.smart caption { text-align: left; font-weight: 700; padding: 10px 0 6px; }
+  table.smart th, table.smart td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.smart th { font-size: .85rem; color: var(--muted); }
+
+  /* tool overlay */
+  .overlay { position: fixed; inset: 0; z-index: 1000; background: #14161a; display: flex; flex-direction: column; }
+  .overlay .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: #23262c; color: #fff; }
+  .overlay .bar strong { font-size: 1.1rem; }
+  .overlay .bar .btn { background: #fff; color: #14161a; font-size: 1.05rem; padding: 10px 22px; }
+  .overlay iframe { flex: 1 1 auto; width: 100%; border: 0; background: #14161a; }
+
+  .print-only { display: none; }
+  footer { font-size: .9rem; color: var(--muted); margin-top: 30px; }
+
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    main { padding: 14px 14px 48px; }
+    .banner { padding: 20px 20px 18px; border-radius: 18px; }
+    .banner .title { font-size: 2.15rem; }
+    .banner .reason { font-size: 1.08rem; }
+    .row { grid-template-columns: 1fr; }
+  }
+
+  /* Print: verdict, lists and key facts on one A4 page; buttons and details hidden. */
+  @page { size: A4; margin: 11mm 12mm; }
+  @media print {
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { background: #fff; font-size: 9.6pt; line-height: 1.35; }
+    main { max-width: none; padding: 0; }
+    .toolbar, .notice, #hands, #details, .no-print, details.more, footer { display: none !important; }
+    .print-only { display: block; }
+    section { margin: 0 0 10px; break-inside: avoid; }
+    h2 { font-size: 11.5pt; margin: 0 0 5px; }
+    .banner { padding: 11px 16px; margin: 0 0 8px; border-radius: 12px; }
+    .banner .title { font-size: 21pt; margin: 0 0 4px; }
+    .banner .reason { font-size: 10.5pt; margin: 0 0 3px; }
+    .banner .meta, .banner .progress { font-size: 9pt; margin: 0; }
+    .notchecked { padding: 5px 12px; margin: 0 0 8px; }
+    .notchecked h2 { display: inline; font-size: 9pt; margin: 0 6px 0 0; }
+    .notchecked ul, .notchecked li { display: inline; font-size: 8.5pt; padding: 0; }
+    .notchecked li .ic { display: none; }
+    .notchecked li + li::before { content: " \00b7  "; }
+    .notchecked p { display: none; }
+    /* one line per issue: badge, name: value - advice */
+    .issues { gap: 3px; margin: 0 0 7px; }
+    .issue { padding: 3px 10px; border-radius: 8px; font-size: 9pt; }
+    .issue .head, .issue .value, .issue .advice { display: inline; margin: 0; font-size: 9pt; }
+    .issue .head .chip { margin-right: 6px; }
+    .issue .name { font-size: 9.5pt; }
+    .issue .value::before { content: ": "; }
+    .issue .advice::before { content: " \2013  "; }
+    .asklist { gap: 2px; }
+    .asklist label { padding: 2px 10px; font-size: 9.5pt; box-shadow: none; border: 1px solid var(--line); border-radius: 8px; }
+    .asklist input { width: 12px; height: 12px; }
+    .facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .card { padding: 7px 10px; gap: 2px; box-shadow: none; border: 1px solid var(--line); border-radius: 10px; }
+    .card .big { font-size: 12pt; }
+    .card .line { font-size: 8.5pt; }
+    .card .chip { font-size: 8pt; padding: 1px 8px 1px 6px; }
+    .meter { height: 7px; }
+    .chip { font-size: 8.5pt; padding: 1px 8px 1px 6px; }
+    .handsum { font-size: 9pt; }
+  }
+</style>
+</head>
+<body>
+<!-- Icons (inline SVG, so they print and need no font). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-good" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6.5 12.5l3.6 3.6 7.4-8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-haggle" viewBox="0 0 24 24"><path d="M12 1.8L23 21.5H1z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 8.5v6" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="18" r="1.5" fill="#fff"/></symbol>
+  <symbol id="i-fix" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M15.8 6.2a3.6 3.6 0 0 0-4.7 4.6l-4.6 4.6a1.3 1.3 0 0 0 1.9 1.9l4.6-4.6a3.6 3.6 0 0 0 4.6-4.7l-2.1 2.1-1.9-.4-.4-1.9z" fill="#fff"/></symbol>
+  <symbol id="i-deal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M9.3 9.2a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2 1-1.2 1.8v.6" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.4" fill="#fff"/></symbol>
+  <symbol id="i-fact" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M12 10.5v7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="6.8" r="1.6" fill="#fff"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="20.5" y="10" width="2" height="4" rx="1" fill="currentColor"/><rect x="5" y="10" width="9" height="4" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16.5" cy="14.5" r="1.5" fill="currentColor"/><path d="M6.5 9h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z" fill="currentColor"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" fill="currentColor"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5.5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<main id="app" aria-live="off"></main>
+
+<noscript><p style="max-width:780px;margin:20px auto;padding:0 20px">This report needs JavaScript. Open it in Edge or Chrome, or read the .txt report next to it.</p></noscript>
+
+<!-- Data blocks, filled in by Check-Laptop.ps1 (results, tools) and by "Save final report" (handson). -->
+<script type="application/json" id="results">__RESULTS_JSON__</script>
+<script type="application/json" id="tools">__TOOLS_JSON__</script>
+<script type="application/json" id="handson">null</script>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- data
+  function readJson(id) {
+    try { var t = document.getElementById(id).textContent; return t && t.charAt(0) !== "_" ? JSON.parse(t) : null; }
+    catch (e) { return null; }
+  }
+  var data = readJson("results");
+  var tools = readJson("tools") || {};
+  var baked = readJson("handson");
+  var app = document.getElementById("app");
+  if (!data || !data.results) {
+    app.innerHTML = "<p>The results are missing from this file. Open the .txt or .json report next to it.</p>";
+    return;
+  }
+  var results = data.results;
+
+  var SEV_RANK = { DealBreaker: 3, Major: 2, Minor: 1, None: 0 };
+
+  // Hands-on checks. A "Problem" becomes an issue with this severity; "Not fitted" is only noted.
+  var HANDS = [
+    { id: "keyboard", name: "Keyboard", tool: "keyboard", sev: "Major",
+      how: "Press every key: the keyboard test turns each one green. Check the backlight if it has one.",
+      advice: "Faulty keys usually mean a new keyboard, on many laptops the whole top case.",
+      ask: "Will you fix the keyboard, or lower the price?" },
+    { id: "screen", name: "Screen", tool: "screen", sev: "Major",
+      how: "Run the screen test at full brightness. Look for dead dots, stains, cloudy patches and bright edges.",
+      advice: "A screen fault usually means a new panel.",
+      ask: "Will you fix the screen, or lower the price?" },
+    { id: "trackpad", name: "Trackpad", sev: "Major",
+      how: "Move, click, right-click, drag, and scroll with two fingers. The buttons should click cleanly.",
+      advice: "A faulty trackpad is awkward and costly to replace.",
+      ask: "Will you fix the trackpad, or lower the price?" },
+    { id: "ports", name: "Ports", sev: "Minor",
+      how: "Plug the USB stick into every USB port. Try HDMI and the headphone socket if you can.",
+      advice: "A dead port is a reason to haggle.",
+      ask: "Some ports do not work: will you lower the price?" },
+    { id: "audio", name: "Speakers and microphone", sev: "Minor",
+      how: "Play a video at full volume and listen for crackling. Record a short voice clip and play it back.",
+      advice: "Crackling speakers or a dead microphone lower the value.",
+      ask: "The speakers or microphone have a fault: will you lower the price?" },
+    { id: "webcam", name: "Webcam", sev: "Minor",
+      how: "Open the Camera app. Check the picture, and the privacy shutter or switch if there is one.",
+      advice: "A broken webcam lowers the value; a USB webcam is a cheap fix.",
+      ask: "The webcam does not work: will you lower the price?" },
+    { id: "hinges", name: "Hinges", sev: "Major",
+      how: "Open and close the lid slowly. It should feel even, not creak or wobble, and stay where you leave it.",
+      advice: "Loose or cracked hinges get worse and can break the case or the screen cable.",
+      ask: "The hinges are damaged: will you repair them, or lower the price?" },
+    { id: "case", name: "Case and swollen battery", sev: "DealBreaker",
+      how: "On a flat table the laptop must not rock. Look for a bulging keyboard or trackpad, gaps in the case, cracks and missing screws.",
+      advice: "A swollen battery is a fire risk, and cracks often mean the laptop was dropped.",
+      ask: "Has it been dropped, or opened up for repairs?" },
+    { id: "fan", name: "Fan", sev: "Major",
+      how: "During or just after the stress test the fan should spin up and blow warm air, with no grinding or rattling.",
+      advice: "A noisy or dead fan leads to overheating and slowdowns.",
+      ask: "The fan is noisy or not working: will you replace it?" },
+    { id: "charger", name: "Charger", sev: "Major", sellerFix: true,
+      how: "Use the seller's charger: the charging light comes on and Windows shows \"charging\". No charger, or the wrong one, is a Problem.",
+      advice: "You need a working charger of the right wattage.",
+      ask: "Can you include a working original charger?" },
+    { id: "bios", name: "BIOS password", sev: "Major", sellerFix: true, auto: "BIOS password",
+      how: "Restart and press F10 (HP), F2 (Dell) or F1 (Lenovo). The setup screen must open with no password prompt.",
+      advice: "Only the owner can remove a BIOS password; makers often refuse without proof of purchase.",
+      ask: "Please remove the BIOS password before I pay" }
+  ];
+
+  // Plain names for the top half of the page (the full details keep the script's own names).
+  var PLAIN = {
+    "Licence channel": "Windows licence", "Activation": "Windows activation",
+    "Azure AD joined": "Joined to a company account", "MDM enrolled": "Managed by a company (MDM)",
+    "MDM enrolment (registry)": "Company management record", "Domain joined": "Joined to a company network",
+    "Autopilot": "Company setup profile (Autopilot)", "Management/remote sw": "Remote-control or management software",
+    "Absolute / Computrace": "Anti-theft tracking (Absolute)", "BitLocker (C:)": "Drive encryption (BitLocker)",
+    "Reallocated sectors": "Drive: worn-out areas", "Reallocation events": "Drive: repair events",
+    "Pending sectors": "Drive: failing areas", "Offline uncorrectable": "Drive: unreadable areas",
+    "Uncorrectable errors": "Drive: data errors", "CRC errors": "Drive cable errors",
+    "Wear leveling (life left)": "Drive life left", "SSD life left": "Drive life left", "Media wearout": "Drive life left",
+    "Windows health": "Drive health", "Wear used": "Drive wear", "Wear / power-on hours": "Drive wear and hours",
+    "Hardware errors (WHEA)": "Hardware errors", "Blue screens (BSOD)": "Blue-screen crashes",
+    "Devices with errors": "Devices with driver problems", "Clock start -> end": "Processor speed under load",
+    "Peak temp": "Temperature under load", "Windows 11": "Windows 11 upgrade", "Event logs": "Crash history",
+    "TPM": "Security chip (TPM)", "Drive temp": "Drive temperature"
+  };
+  var SECTION_TITLES = {
+    "Identity": "1. Identity", "Activation": "2. Windows activation", "Battery": "3. Battery", "Storage": "4. Storage",
+    "Locks": "5. Company and owner locks", "Stability": "6. Stability history", "Hardware": "7. Hardware present",
+    "Windows 11 readiness": "7b. Windows 10 and Windows 11", "Stress test": "8. Processor stress test"
+  };
+  var SMART_NAMES = ["Reallocated sectors", "Power-on hours", "Power cycles", "Wear leveling (life left)", "Uncorrectable errors",
+    "Temperature", "Reallocation events", "Pending sectors", "Offline uncorrectable", "CRC errors", "SSD life left", "Media wearout"];
+  var WORD = { good: "Good", haggle: "Haggle", fix: "Seller must fix", deal: "Deal-breaker", info: "Not checked", fact: "Info" };
+
+  // ---------------------------------------------------------------- helpers
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function icon(kind) { return '<svg class="ic" aria-hidden="true"><use href="#i-' + kind + '"/></svg>'; }
+  function chip(kind, word) { return '<span class="chip t-' + kind + '">' + icon(kind) + esc(word || WORD[kind]) + "</span>"; }
+  function plain(name) { return PLAIN[name] || name; }
+  function firstSentence(t) {
+    t = String(t || "").trim();
+    var m = t.match(/^.+?[.!?](\s|$)/);
+    return m ? m[0].trim() : t;
+  }
+  // The kind of a result, as one of: good haggle fix deal info fact.
+  function kindOf(r) {
+    if (r.Severity === "DealBreaker") return "deal";
+    if (r.Severity === "Major" && r.SellerCanFix) return "fix";
+    if (r.Severity === "Major" || r.Severity === "Minor") return "haggle";
+    if (r.Status === "PASS") return "good";
+    if (r.Status === "INFO" && r.Kind === "Check") return "info";
+    return "fact";
+  }
+  function find(name) { for (var i = 0; i < results.length; i++) { if (results[i].Name === name) return results[i]; } return null; }
+  function findAll(name) { return results.filter(function (r) { return r.Name === name; }); }
+  function shown(r) { return r.Identifying && state.hide ? "(hidden)" : r.Value; }
+  function keyFact(name) {
+    var k = (data.keyFacts || []).filter(function (f) { return f.name === name; })[0];
+    return k ? k.value : "";
+  }
+  function formatWhen(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
+    if (!m) return iso || "";
+    var mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
+    return (+m[3]) + " " + mon + " " + m[1] + ", " + m[4] + ":" + m[5];
+  }
+
+  // ---------------------------------------------------------------- state (hands-on answers, ticked questions, hide toggle)
+  var serial = keyFact("Serial number") || "unknown";
+  var STORE_KEY = "ulc:" + serial + ":" + (data.generated || "");
+  var state = { answers: {}, asked: {}, hide: false };
+  function storeGet() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { return null; } }
+  function storeSet() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ t: Date.now(), answers: state.answers, asked: state.asked, hide: state.hide })); } catch (e) {}
+  }
+  function storeClear() { try { localStorage.removeItem(STORE_KEY); } catch (e) {} }
+  // file:// pages share one storage area: drop other reports' answers older than 2 days.
+  try {
+    for (var si = localStorage.length - 1; si >= 0; si--) {
+      var sk = localStorage.key(si);
+      if (sk && sk.indexOf("ulc:") === 0 && sk !== STORE_KEY) {
+        var sv = null; try { sv = JSON.parse(localStorage.getItem(sk)); } catch (e) {}
+        if (!sv || !sv.t || Date.now() - sv.t > 2 * 86400000) localStorage.removeItem(sk);
+      }
+    }
+  } catch (e) {}
+  (function loadState() {
+    var src = storeGet() || baked;
+    if (src) { state.answers = src.answers || {}; state.asked = src.asked || {}; state.hide = !!src.hide; }
+  })();
+
+  // ---------------------------------------------------------------- verdict
+  // The automatic BIOS-password result, if the script could read it (then the hands-on row is pre-filled).
+  function biosAuto() { var r = find("BIOS password"); return r && r.Status !== "INFO" ? r : null; }
+
+  // Hands-on "Problem" answers as extra results, in the same shape as the script's.
+  function handsResults() {
+    var out = [];
+    HANDS.forEach(function (h) {
+      if (h.auto && biosAuto()) return;   // already judged by the script
+      if (state.answers[h.id] !== "problem") return;
+      out.push({ Section: "Hands-on", Name: h.name, Value: "Problem found in the hands-on check",
+                 Status: h.sev === "Minor" ? "WARN" : "FAIL", Severity: h.sev, Advice: h.advice, AskSeller: h.ask,
+                 SellerCanFix: !!h.sellerFix, Kind: "Check", Identifying: false, Hands: true });
+    });
+    return out;
+  }
+
+  // The verdict rule. MIRRORS Get-Verdict in Check-Laptop.ps1: change both together.
+  //   any DealBreaker                -> walk-away  ("Walk away")
+  //   any Major the seller can fix   -> seller-fix ("Only if the seller fixes it")
+  //   any other Major / Minor issue  -> haggle     ("OK, use this to haggle")
+  //   nothing                        -> good       ("Looks good")
+  // Issues are WARN/FAIL results ranked by severity (DealBreaker first), then by their order in the run.
+  // Seller questions: those of the ranked issues, then those of plain facts; the first 5 are shown.
+  function combineVerdict(all) {
+    var issues = [];
+    all.forEach(function (r, i) { if (r.Status === "WARN" || r.Status === "FAIL") issues.push({ r: r, rank: SEV_RANK[r.Severity] || 0, idx: i }); });
+    issues.sort(function (a, b) { return b.rank - a.rank || a.idx - b.idx; });
+    var ranked = issues.map(function (x) { return x.r; });
+    var deal = ranked.filter(function (r) { return r.Severity === "DealBreaker"; });
+    var fix = ranked.filter(function (r) { return r.Severity === "Major" && r.SellerCanFix; });
+    var notChecked = all.filter(function (r) { return r.Status === "INFO" && r.Kind === "Check"; });
+    var code = deal.length ? "walk-away" : fix.length ? "seller-fix" : ranked.length ? "haggle" : "good";
+    var ask = [];
+    ranked.forEach(function (r) { if (r.AskSeller && ask.indexOf(r.AskSeller) < 0) ask.push(r.AskSeller); });
+    all.forEach(function (r) { if (r.Kind === "Fact" && r.AskSeller && ask.indexOf(r.AskSeller) < 0) ask.push(r.AskSeller); });
+    return { code: code, ranked: ranked, deal: deal, fix: fix, notChecked: notChecked, ask: ask.slice(0, 5), askMore: ask.slice(5) };
+  }
+
+  function handsProgress() {
+    var done = 0;
+    HANDS.forEach(function (h) { if ((h.auto && biosAuto()) || state.answers[h.id]) done++; });
+    return { done: done, total: HANDS.length };
+  }
+
+  // ---------------------------------------------------------------- rendering
+  var TITLES = { "walk-away": "Walk away", "seller-fix": "Only if the seller fixes it", "haggle": "OK, use this to haggle", "good": "Looks good" };
+  var VKIND = { "walk-away": "deal", "seller-fix": "fix", "haggle": "haggle", "good": "good" };
+
+  function nameList(list) {
+    var names = list.slice(0, 3).map(function (r) { return plain(r.Name); }).join(", ");
+    return names + (list.length > 3 ? ", +" + (list.length - 3) + " more" : "");
+  }
+
+  function renderBanner(v) {
+    var p = handsProgress();
+    var title = TITLES[v.code], reason;
+    if (v.code === "walk-away") reason = "Deal-breaker found: " + nameList(v.deal) + ".";
+    else if (v.code === "seller-fix") reason = "Must be fixed before you pay: " + nameList(v.fix) + ".";
+    else if (v.code === "haggle") reason = "No deal-breakers. " + v.ranked.length + " issue" + (v.ranked.length === 1 ? "" : "s") + " that lower the value: " + nameList(v.ranked) + ".";
+    else {
+      reason = "No problems found by the automatic checks.";
+      if (p.done < p.total) { title = "Looks good so far"; reason += " Finish the hands-on checks below."; }
+    }
+    if (v.notChecked.length) reason += " " + v.notChecked.length + " item" + (v.notChecked.length === 1 ? "" : "s") + " could not be checked.";
+    var model = keyFact("Make/Model") || "This laptop";
+    var k = VKIND[v.code];
+    document.body.setAttribute("data-verdict", v.code);
+    return '<section class="banner t-' + k + '" aria-label="Verdict">' +
+      '<div class="title">' + icon(k) + "<span>" + esc(title) + "</span></div>" +
+      '<p class="reason">' + esc(reason) + "</p>" +
+      '<p class="meta">' + esc(model) + " &middot; checked " + esc(formatWhen(data.generated)) +
+      (data.admin === false ? " &middot; without Administrator" : "") + "</p>" +
+      '<p class="progress">Hands-on checks: ' + p.done + " of " + p.total + " done" +
+      (p.done < p.total ? ' <span class="no-print">&middot; <a href="#hands">go to them</a></span>' : "") + "</p></section>";
+  }
+
+  function renderNotChecked(v) {
+    if (!v.notChecked.length) return "";
+    var needsAdmin = data.admin === false && v.notChecked.some(function (r) { return /administrator/i.test(r.Value + " " + r.Advice); });
+    return '<section class="notchecked" aria-label="Not checked on this run"><h2>Not checked on this run</h2><ul>' +
+      v.notChecked.map(function (r) {
+        return "<li>" + icon("info") + "<span><strong>" + esc(plain(r.Name)) + "</strong>: " + esc(shown(r)) + "</span></li>";
+      }).join("") + "</ul>" +
+      (needsAdmin ? '<p class="small muted" style="margin:6px 0 0">Run it again and approve the admin prompt to check the items marked "needs Administrator".</p>' : "") +
+      "</section>";
+  }
+
+  function issueItem(r) {
+    var k = kindOf(r);
+    return '<li class="issue t-' + k + '"><div class="head">' + chip(k) + '<span class="name">' + esc(plain(r.Name)) + "</span></div>" +
+      (r.Hands ? "" : '<p class="value">' + esc(shown(r)) + "</p>") +
+      (r.Advice ? '<p class="advice">' + esc(firstSentence(r.Advice)) + "</p>" : "") + "</li>";
+  }
+
+  function renderLists(v) {
+    var haggle = v.ranked.filter(function (r) { return r.Severity !== "DealBreaker" && !(r.Severity === "Major" && r.SellerCanFix); });
+    var out = '<section aria-label="Problems">';
+    if (v.deal.length) out += '<h2>Deal-breakers</h2><ul class="issues">' + v.deal.map(issueItem).join("") + "</ul>";
+    if (v.fix.length) out += '<h2>The seller must fix</h2><ul class="issues">' + v.fix.map(issueItem).join("") + "</ul>";
+    if (haggle.length) out += '<h2>Things to haggle on</h2><ul class="issues">' + haggle.map(issueItem).join("") + "</ul>";
+    if (!v.ranked.length) out += '<h2>Problems</h2><p class="empty t-good">' + icon("good") + " No problems found by the automatic checks.</p>";
+    return out + "</section>";
+  }
+
+  function askItem(q) {
+    return '<li><label><input type="checkbox" data-ask="' + esc(q) + '"' + (state.asked[q] ? " checked" : "") + "><span>" + esc(q) + "</span></label></li>";
+  }
+  function renderAsk(v) {
+    if (!v.ask.length) return "";
+    return '<section aria-label="Ask the seller"><h2>Ask the seller</h2><ul class="asklist">' + v.ask.map(askItem).join("") + "</ul>" +
+      (v.askMore.length ? '<details class="more"><summary>More questions (' + v.askMore.length + ')</summary><ul class="asklist">' + v.askMore.map(askItem).join("") + "</ul></details>" : "") +
+      "</section>";
+  }
+
+  // ---- key fact cards
+  function worst(list) {
+    var order = ["deal", "fix", "haggle", "info", "good"];
+    var ks = list.map(kindOf).filter(function (k) { return k !== "fact"; });
+    for (var i = 0; i < order.length; i++) { if (ks.indexOf(order[i]) >= 0) return order[i]; }
+    return null;
+  }
+  function statusChip(kind, words) {
+    if (!kind) return "";
+    return chip(kind, (words && words[kind]) || WORD[kind]);
+  }
+  function card(iconName, title, body, kind, words) {
+    return '<div class="card"><h3>' + icon(iconName) + esc(title) + "</h3>" + body + statusChip(kind, words) + "</div>";
+  }
+  function line(t) { return t ? '<div class="line">' + t + "</div>" : ""; }
+
+  function renderFacts() {
+    var cards = [];
+    // Battery
+    var bh = find("Battery health"), cyc = find("Cycle count");
+    var pct = bh ? parseInt((/(\d+)\s*%/.exec(bh.Value) || [])[1], 10) : NaN;
+    if (bh && !isNaN(pct)) {
+      var mk = pct >= 80 ? "good" : pct >= 60 ? "haggle" : "deal";
+      cards.push(card("battery", "Battery", '<div class="big">' + pct + ' % health</div><div class="meter" role="img" aria-label="Battery health ' + pct + ' percent"><div class="meter-' + mk + '" style="width:' + Math.max(3, Math.min(100, pct)) + '%"></div></div>' +
+        line(cyc ? esc(cyc.Value) + " charge cycles" : "") + line(pct >= 80 ? "Good" : pct >= 60 ? "Fair: shorter runtime" : "Worn out: replace it"),
+        kindOf(bh)));
+    } else {
+      cards.push(card("battery", "Battery", '<div class="big">' + esc(bh ? bh.Value : "Not found") + "</div>", bh ? kindOf(bh) : "info"));
+    }
+    // Storage
+    var drv = find("Drive");
+    var parts = drv ? drv.Value.split(/\s{2,}/) : [];
+    var bus = parts[3] || "", media = parts[2] || "";
+    var dtype = /NVMe/i.test(bus) ? "NVMe SSD" : /SSD/i.test(media) ? "SSD (" + bus + ")" : /HDD/i.test(media) ? "Hard disk" : (media || "Drive");
+    var storageChecks = results.filter(function (r) { return r.Section === "Storage" && r.Name !== "Write speed"; });
+    var ws = find("Write speed");
+    var wsNum = ws ? (/(\d+)\s*MB\/s/.exec(ws.Value) || [])[1] : null;
+    // A missing reading (e.g. no SMART table on NVMe) only shows when nothing else was read.
+    var storageRead = storageChecks.filter(function (r) { return kindOf(r) !== "info"; });
+    if (storageRead.some(function (r) { return kindOf(r) !== "fact"; })) storageChecks = storageRead;
+    var sk = worst(storageChecks);
+    cards.push(card("drive", "Storage", '<div class="big">' + esc(dtype) + (parts[1] ? ", " + esc(parts[1]) : "") + "</div>" +
+      line(esc(parts[0] || "")) + line(wsNum ? "Write speed " + esc(wsNum) + " MB/s" + (ws && kindOf(ws) === "haggle" ? " (slow)" : "") : "") +
+      line("Health: " + ({ deal: "failing", fix: "needs attention", haggle: "some concerns", info: "not fully checked", good: "good" }[sk] || "unknown")),
+      worst(storageChecks.concat(ws ? [ws] : []))));
+    // CPU and RAM
+    var cpu = find("CPU"), ram = find("RAM"), ramUp = find("RAM upgrade");
+    var cpuName = cpu ? cpu.Value.replace(/\((R|TM)\)/gi, "").replace(/\s+CPU\s*@.*?(?=\s{2}|$)/, "").replace(/\s+@\s*[\d.]+GHz/i, "").split(/\s{2,}/)[0].trim() : "Unknown";
+    var cores = cpu ? (/\(([^)]*cores[^)]*)\)/.exec(cpu.Value) || [])[1] : "";
+    cards.push(card("cpu", "Processor and memory", '<div class="big">' + esc(cpuName) + "</div>" + line(esc(cores || "")) +
+      line(ram ? esc(ram.Value) : "") + line(ramUp ? "Upgrade: " + esc(ramUp.Value) : ""), null));
+    // Windows
+    var win = find("Windows"), act = find("Activation"), lic = find("Licence channel"), w11 = find("Windows 11"), w10u = find("Windows 10 updates");
+    var winShort = win ? (/Windows\s+\d+\s+[A-Za-z ]+?(?=\s+build|$)/.exec(win.Value) || [win.Value])[0] : "Unknown";
+    var build = win ? parseInt((/build\s+(\d+)/.exec(win.Value) || [])[1], 10) : NaN;
+    var winRows = [act, lic, w11, w10u].filter(Boolean);
+    cards.push(card("windows", "Windows", '<div class="big">' + esc(winShort) + "</div>" +
+      line(act ? esc(act.Value) + (lic ? ", " + esc(lic.Value.split(",")[0]) : "") : "") +
+      line(build >= 22000 ? "Already on Windows 11" : w11 ? esc(w11.Value.replace(/,\s*no security updates.*$/, "")) : "") +
+      line(w10u ? esc(shown(w10u).replace(/^Only if enrolled in Extended Security Updates/, "Updates only if enrolled in ESU")) : ""),
+      worst(winRows)));
+    // Locks
+    var locks = results.filter(function (r) { return r.Section === "Locks" && r.Kind === "Check"; });
+    var lockBad = locks.filter(function (r) { var k = kindOf(r); return k === "deal" || k === "fix" || k === "haggle"; });
+    var lockInfo = locks.filter(function (r) { return kindOf(r) === "info"; });
+    var lk = worst(locks);
+    cards.push(card("lock", "Company and owner locks", '<div class="big">' + (lockBad.length ? "Problem" : "All clear") + "</div>" +
+      (lockBad.length ? line(esc(lockBad.map(function (r) { return plain(r.Name); }).join(", "))) : line(locks.length - lockInfo.length + " checks passed")) +
+      (lockInfo.length ? line(lockInfo.length + " not checked") : ""),
+      lockBad.length ? lk : (locks.length ? "good" : "info"), { good: "All clear", info: lockBad.length ? "Not checked" : "Not checked" }));
+    // Age
+    var age = find("Age"), bios = find("BIOS");
+    var ageParts = age ? age.Value.replace(/\.$/, "").split("; ") : [];
+    var first = ageParts[0] ? ageParts[0].replace(/\s*\(CPU launch year[^)]*\)/, "") : "Unknown";
+    var inst = ageParts.filter(function (s) { return /^Windows (first )?installed/i.test(s); })[0];
+    var biosUpd = bios ? (/last BIOS update ([\d-]+)/.exec(bios.Value) || [])[1] : "";
+    cards.push(card("clock", "Age", '<div class="big">' + esc(first) + "</div>" + line("CPU launch year: the laptop may be newer") +
+      line(inst ? esc(inst.replace(/\s*\([^)]*\)/g, "")) : "") + line(biosUpd ? "Last BIOS update " + esc(biosUpd) : ""), null));
+    return '<section aria-label="Key facts"><h2>Key facts</h2><div class="facts">' + cards.join("") + "</div></section>";
+  }
+
+  // ---- hands-on
+  function renderHands() {
+    var auto = biosAuto();
+    var rows = HANDS.map(function (h) {
+      var a = state.answers[h.id];
+      var body;
+      if (h.auto && auto) {
+        var k = kindOf(auto);
+        body = '<div class="auto t-' + k + '">' + icon(k) + "Checked automatically: " + esc(auto.Value) + "</div>";
+      } else {
+        var minor = h.sev === "Minor" ? " minor" : "";
+        body = '<div class="choices" role="group" aria-label="' + esc(h.name) + '">' +
+          '<button type="button" class="choice c-works" data-hand="' + h.id + '" data-answer="works" aria-pressed="' + (a === "works") + '">' + icon("good") + "Works</button>" +
+          '<button type="button" class="choice c-problem' + minor + '" data-hand="' + h.id + '" data-answer="problem" aria-pressed="' + (a === "problem") + '">' + icon(h.sev === "Minor" ? "haggle" : "deal") + "Problem</button>" +
+          '<button type="button" class="choice c-absent" data-hand="' + h.id + '" data-answer="absent" aria-pressed="' + (a === "absent") + '">' + icon("fact") + "Not fitted</button></div>";
+      }
+      var toolBtn = h.tool ? '<button type="button" class="btn secondary" data-tool="' + h.tool + '"' + (tools[h.tool] ? "" : " disabled title=\"The tools folder was not found when this report was made\"") + ">Open " + h.tool + " test</button>" : "";
+      return '<li class="hand" id="hand-' + h.id + '"><div class="top"><span class="name">' + esc(h.name) + "</span>" + toolBtn + "</div>" +
+        '<p class="how">' + esc(h.how) + "</p>" + body + "</li>";
+    }).join("");
+    return '<section id="hands" aria-label="Hands-on checks"><h2>Hands-on checks</h2>' +
+      '<p class="muted">Try each one and mark it. Your answers update the verdict at the top.</p><ul class="hands">' + rows + "</ul></section>";
+  }
+
+  function handsSummary() {
+    var parts = [], left = 0, auto = biosAuto();
+    HANDS.forEach(function (h) {
+      if (h.auto && auto) { parts.push(h.name + ": " + auto.Value); return; }
+      var a = state.answers[h.id];
+      if (!a) { left++; return; }
+      parts.push(h.name + ": " + { works: "works", problem: "PROBLEM", absent: "not fitted" }[a]);
+    });
+    return '<section class="print-only handsum"><h2>Hands-on checks</h2><p>' + esc(parts.join(" \u00b7 ") || "None done.") +
+      (left ? esc(" \u00b7 " + left + " not done") : "") + "</p></section>";
+  }
+
+  // ---- full details
+  function rowHtml(r) {
+    var k = kindOf(r);
+    return '<div class="row"><div class="rname">' + esc(r.Name) + "</div><div>" + (k !== "fact" ? chip(k) + " " : "") +
+      '<span class="rvalue">' + esc(shown(r)) + "</span>" + (r.Advice ? '<div class="radvice">' + esc(r.Advice) + "</div>" : "") +
+      (r.AskSeller && k !== "good" ? '<div class="radvice">Ask: ' + esc(r.AskSeller) + "</div>" : "") + "</div></div>";
+  }
+  function renderDetails() {
+    var order = [], groups = {};
+    results.forEach(function (r) { if (!groups[r.Section]) { groups[r.Section] = []; order.push(r.Section); } groups[r.Section].push(r); });
+    var html = order.map(function (sec) {
+      var list = groups[sec];
+      var smart = sec === "Storage" ? list.filter(function (r) { return SMART_NAMES.indexOf(r.Name) >= 0; }) : [];
+      var rest = list.filter(function (r) { return smart.indexOf(r) < 0; });
+      var bad = list.filter(function (r) { return r.Status === "WARN" || r.Status === "FAIL"; }).length;
+      var table = smart.length ? '<table class="smart"><caption>SMART table (the drive\u2019s own health counters)</caption><thead><tr><th>Attribute</th><th>Value</th><th>Status</th></tr></thead><tbody>' +
+        smart.map(function (r) { var k = kindOf(r); return "<tr><td>" + esc(r.Name) + "</td><td>" + esc(r.Value) + "</td><td>" + (k === "fact" ? "" : chip(k)) + "</td></tr>"; }).join("") + "</tbody></table>" : "";
+      return '<details class="section" data-sec="' + esc(sec) + '"' + (openSections[sec] ? " open" : "") + "><summary><span>" + esc(SECTION_TITLES[sec] || sec) + "</span>" +
+        '<span class="muted">' + list.length + " result" + (list.length === 1 ? "" : "s") + (bad ? ", " + bad + " issue" + (bad === 1 ? "" : "s") : "") + "</span></summary>" +
+        '<div class="rows">' + rest.map(rowHtml).join("") + table + "</div></details>";
+    }).join("");
+    var run = "Version " + esc(data.version) + " \u00b7 " + (data.admin ? "run as Administrator" : "run without Administrator") +
+      " \u00b7 took " + Math.floor((data.elapsedSeconds || 0) / 60) + ":" + ("0" + ((data.elapsedSeconds || 0) % 60)).slice(-2);
+    return '<section id="details" aria-label="Full details"><h2>Full details</h2><p class="muted small">' + run + "</p>" + html + "</section>";
+  }
+  var openSections = {};
+
+  function render() {
+    var v = combineVerdict(results.concat(handsResults()));
+    document.body.classList.toggle("hide-ident", state.hide);
+    document.title = "Laptop check: " + TITLES[v.code] + " - " + (keyFact("Make/Model") || "laptop");
+    app.innerHTML =
+      '<div class="toolbar"><label class="toggle"><input type="checkbox" id="hide"' + (state.hide ? " checked" : "") + "> Hide identifying details</label>" +
+      '<button type="button" class="btn" id="save">Save final report</button></div>' +
+      '<div id="notice"></div>' +
+      renderBanner(v) + renderNotChecked(v) + renderLists(v) + renderAsk(v) + renderFacts() + handsSummary() + renderHands() + renderDetails() +
+      "<footer>Used Laptop Check " + esc(data.version) + ". This page works offline and sends nothing anywhere." +
+      (state.hide ? "" : " It shows the laptop\u2019s serial number: tick \u201cHide identifying details\u201d before sharing it.") + "</footer>";
+    if (noticeHtml) document.getElementById("notice").innerHTML = noticeHtml;
+  }
+  var noticeHtml = "";
+  function notice(kind, text) {
+    noticeHtml = '<div class="notice t-' + kind + '" role="status">' + icon(kind) + " " + esc(text) + "</div>";
+    var n = document.getElementById("notice"); if (n) n.innerHTML = noticeHtml;
+  }
+
+  // ---------------------------------------------------------------- events
+  function rerender(focusSel) {
+    var y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+    if (focusSel) { var el = app.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
+  }
+  app.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.hand) {
+      var id = b.dataset.hand, ans = b.dataset.answer;
+      state.answers[id] = state.answers[id] === ans ? undefined : ans;
+      if (!state.answers[id]) delete state.answers[id];
+      storeSet();
+      rerender('[data-hand="' + id + '"][data-answer="' + ans + '"]');
+    } else if (b.dataset.tool) {
+      openTool(b.dataset.tool);
+    } else if (b.id === "save") {
+      saveFinal();
+    }
+  });
+  app.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.id === "hide") { state.hide = t.checked; storeSet(); rerender("#hide"); }
+    else if (t.dataset.ask) { if (t.checked) state.asked[t.dataset.ask] = true; else delete state.asked[t.dataset.ask]; storeSet(); }
+  });
+  app.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d.dataset && d.dataset.sec) { if (d.open) openSections[d.dataset.sec] = true; else delete openSections[d.dataset.sec]; }
+  }, true);
+
+  // ---- keyboard and screen tests in a full-screen overlay
+  function openTool(kind) {
+    if (!tools[kind]) return;
+    var ov = document.createElement("div");
+    ov.className = "overlay";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-label", kind + " test");
+    ov.innerHTML = '<div class="bar"><strong>' + (kind === "keyboard" ? "Keyboard test" : "Screen test") +
+      '</strong><button type="button" class="btn">Close and mark the result</button></div><iframe title="' + kind + ' test" allow="fullscreen"></iframe>';
+    var frame = ov.querySelector("iframe");
+    frame.srcdoc = tools[kind];
+    frame.addEventListener("load", function () { try { frame.contentWindow.focus(); } catch (e) {} });
+    ov.querySelector("button").addEventListener("click", function () {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      document.body.removeChild(ov);
+      document.body.style.overflow = "";
+      var row = document.getElementById("hand-" + kind);
+      if (row) {
+        row.scrollIntoView({ block: "center" });
+        row.classList.add("flash");
+        var first = row.querySelector(".choice"); if (first) first.focus({ preventScroll: true });
+        setTimeout(function () { row.classList.remove("flash"); }, 2500);
+      }
+    });
+    document.body.appendChild(ov);
+    document.body.style.overflow = "hidden";
+    ov.querySelector("button").focus();
+  }
+
+  // ---- save a copy of this page with the answers baked in
+  function safeJson(o) {
+    return JSON.stringify(o).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")
+      .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  }
+  function buildCopy() {
+    var root = document.documentElement.cloneNode(true);
+    root.querySelector("#app").innerHTML = "";
+    var ov = root.querySelector(".overlay"); if (ov) ov.parentNode.removeChild(ov);
+    root.querySelector("body").removeAttribute("style");
+    root.querySelector("#handson").textContent = safeJson({ answers: state.answers, asked: state.asked, hide: state.hide, saved: new Date().toISOString() });
+    if (state.hide) {
+      // Hiding on screen is not enough: take the identifying values out of the saved file itself.
+      var copy = JSON.parse(JSON.stringify(data));
+      copy.results.forEach(function (r) { if (r.Identifying) r.Value = "(hidden)"; });
+      (copy.keyFacts || []).forEach(function (f) { if (f.identifying) f.value = "(hidden)"; });
+      root.querySelector("#results").textContent = safeJson(copy);
+    }
+    return "<!DOCTYPE html>\n" + root.outerHTML;
+  }
+  function copyName() {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(data.generated || "") || [];
+    var stamp = m.length ? m[1] + m[2] + m[3] + "-" + m[4] + m[5] : "undated";
+    var ser = state.hide ? "" : String(serial).replace(/[^A-Za-z0-9]/g, "") + "-";
+    return "report-" + ser + stamp + "-final.html";
+  }
+  async function saveFinal() {
+    var html = buildCopy(), name = copyName();
+    if (window.showSaveFilePicker) {
+      try {
+        var handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "Web page", accept: { "text/html": [".html"] } }] });
+        var w = await handle.createWritable();
+        await w.write(new Blob([html], { type: "text/html" }));
+        await w.close();
+        storeClear();
+        notice("good", "Saved as " + handle.name + ". The answers are no longer kept in this browser.");
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;   // the buyer cancelled the dialog
+      }
+    }
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    storeClear();
+    notice("haggle", "Saved to Downloads on this laptop: copy it to your USB stick, then delete it here.");
+  }
+
+  render();
+  if (location.hash === "#hands") { var h = document.getElementById("hands"); if (h) h.scrollIntoView(); }
+  document.body.setAttribute("data-ready", "1");
+})();
+</script>
+</body>
+</html>

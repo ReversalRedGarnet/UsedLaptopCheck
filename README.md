@@ -4,7 +4,7 @@ A free, read-only health check for second-hand and refurbished Windows laptops. 
 
 It runs hands-off: the only thing you do is approve the Windows admin prompt. A normal run takes 1 to 3 minutes.
 
-It installs nothing and changes no settings. The only things it writes are two report files next to the script, and two temporary files in `%TEMP%` (the battery report and a file of up to 128 MB for the disk speed test), which it always deletes afterwards.
+It installs nothing and changes no settings. The only things it writes are three report files next to the script, and two temporary files in `%TEMP%` (the battery report and a file of up to 128 MB for the disk speed test), which it always deletes afterwards.
 
 ## What it checks
 
@@ -27,9 +27,11 @@ At the end you get a verdict, the top issues, and the 5 most important questions
 1. Download this repository (green **Code** button, then **Download ZIP**) and unzip it. Copy the whole folder to a USB stick.
 2. At the seller's, plug the **charger** in and plug the USB stick in.
 3. Open the folder on the stick and double-click **Run-Check.bat**. Approve the Windows admin prompt (UAC). The check runs in a new window, and the first window closes by itself.
-4. Wait. There are no questions. When the check finishes, the results stay on screen until you press a key.
-5. Read the verdict. Photograph the screen, and keep the report files on the stick: `report-<serial>-<date>.txt` is a short summary, and `report-<serial>-<date>.json` has every result.
-6. Do the hands-on checks yourself (see [What it cannot check](#what-it-cannot-check)).
+4. Wait. There are no questions. When the check finishes, the report opens in the browser, and the results also stay in the terminal until you press a key.
+5. Read the verdict at the top of the report. Then do the **hands-on checks** further down: keyboard, screen, trackpad, ports, speakers and microphone, webcam, hinges, case and swollen battery, fan, charger and BIOS password. Mark each one Works, Problem or Not fitted; the verdict at the top updates as you go. The keyboard and screen tests open right inside the report.
+6. Press **Save final report** and save it on the USB stick. It saves a copy of the page with your answers in it. If the browser cannot show a save dialog, the copy goes to the laptop's Downloads folder: copy it to your stick, then delete it there.
+
+The run also leaves three files next to the script: `report-<serial>-<date>.html` (the report, without your hands-on answers), `report-<serial>-<date>.txt` (a short summary) and `report-<serial>-<date>.json` (every result).
 
 Run it as Administrator for the full results. Without admin rights, the full SMART table, the event logs and BitLocker details are skipped.
 
@@ -48,12 +50,18 @@ powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1 [options]
 | `-SkipStress` | Skip the CPU stress test. |
 | `-NoElevate` | Do not ask for admin rights (some checks are skipped). |
 | `-OutDir <folder>` | Save the report in this folder. |
+| `-NoOpen` | Do not open the HTML report in the browser at the end. |
+| `-FromJson <file>` | Do not run the checks: rebuild the HTML report from a saved `report-*.json` (or a sample) and open it. |
 
 `-Yes` and `-SkipManual` from older versions are still accepted, but they do nothing now: the run never asks questions.
 
 You can pass options to the launcher too, for example `Run-Check.bat -Full`.
 
 ## Reading the results
+
+The HTML report puts the verdict first, in large text, then a short "Not checked on this run" list, the deal-breakers, the things to haggle on, up to 5 questions to ask the seller, and key facts (battery, storage, processor and memory, Windows, locks, age). Every result, including the SMART table, is under "Full details". It works offline and makes no internet requests, and it prints the top part on one A4 page.
+
+Tick **Hide identifying details** before you share the report: it hides the serial number and anything that names a previous owner (company server, account and domain names). A report saved with this ticked has those details removed from the file itself.
 
 The verdict is one of four:
 
@@ -80,7 +88,7 @@ Some rules of thumb:
 
 ## What it cannot check
 
-It reads the BIOS password state only on HP, Dell and Lenovo, and only as Administrator; on other laptops press F2, F10 or F1 at startup and see. It cannot tell you whether the keyboard keys all work, or whether the screen has dead pixels. Check those by hand, together with the trackpad, ports, speakers, webcam, hinges, fan and charger. The test pages below help with the keyboard and screen. It also cannot see inside the case, so look for a swollen battery, missing screws and cracks.
+It reads the BIOS password state only on HP, Dell and Lenovo, and only as Administrator; on other laptops press F2, F10 or F1 at startup and see. It cannot tell by itself whether the keyboard keys all work, whether the screen has dead pixels, or whether the case is cracked or the battery swollen: that is what the hands-on checks in the report are for.
 
 A freshly reinstalled Windows has an empty event log, so "0 crashes" only means the log is new.
 
@@ -91,7 +99,15 @@ The `tools` folder has two standalone pages that work offline in any browser, an
 - `tools/keyboard-test.html` shows every key and turns it green when you press it.
 - `tools/screen-test.html` fills the screen with solid colours so dead pixels and uneven backlight are easy to see.
 
-Open them from the `tools` folder on the stick.
+Open them from the `tools` folder on the stick. The HTML report has both built in.
+
+## Samples
+
+`test\` holds three made-up results files and their HTML reports: `sample-good` (Looks good), `sample-haggle` (worn battery, hard disk, Windows 10) and `sample-walkaway` (Autopilot profile, failing drive). Open the `.html` files to see the report without running a check. After changing the script or `templates\report.html`, rebuild them with:
+
+```
+powershell -ExecutionPolicy Bypass -File .\test\make-samples.ps1
+```
 
 ## Troubleshooting
 
@@ -104,7 +120,7 @@ Open them from the `tools` folder on the stick.
 
 ## Privacy
 
-The report files contain the laptop's serial number and basic hardware details. It contains no files, passwords, or browsing data. Nothing is sent anywhere. The script works fully offline.
+The report files contain the laptop's serial number and basic hardware details. They contain no files, passwords, or browsing data. Nothing is sent anywhere: the script and the HTML report work fully offline. While you work through the hands-on checks, the browser keeps your answers for this report only, in case the page is reloaded. They are deleted when you save the final report, and any left behind are deleted after 2 days.
 
 ## Requirements
 

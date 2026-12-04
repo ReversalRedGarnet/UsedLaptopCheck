@@ -1,0 +1,693 @@
+{
+    "tool":  "UsedLaptopCheck",
+    "version":  "4.4",
+    "generated":  "2026-12-04T10:41:00",
+    "elapsedSeconds":  95,
+    "admin":  false,
+    "options":  {
+                    "full":  false,
+                    "skipSpeedTest":  false,
+                    "skipStress":  false
+                },
+    "keyFacts":  [
+                     {
+                         "name":  "Make/Model",
+                         "value":  "Lenovo ThinkPad T470",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Serial number",
+                         "value":  "DEMOT470HG",
+                         "identifying":  true
+                     },
+                     {
+                         "name":  "CPU",
+                         "value":  "Intel(R) Core(TM) i5-7300U CPU @ 2.60GHz  (2 cores / 4 threads)",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "RAM",
+                         "value":  "8 GB in 1 of 2 slot(s), 2133 MHz",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Drive",
+                         "value":  "ST500LM030-2E717D  466 GB  HDD  SATA",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Battery health",
+                         "value":  "58 %  (80+ good, 60-80 fair, \u003c60 replace)",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Windows",
+                         "value":  "Microsoft Windows 10 Pro build 19045, first installed 2019-02-03, last major update 2023-06-14",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "BIOS",
+                         "value":  "N1QET98W (1.73 ), last BIOS update 2024-03-11  (laptop from about 2016 or later, CPU launch year)",
+                         "identifying":  false
+                     }
+                 ],
+    "timingsMs":  {
+                      "section: Identity":  6,
+                      "section: Activation":  2,
+                      "section: Battery":  6,
+                      "section: Storage":  6,
+                      "section: Locks":  14,
+                      "section: Stability":  3,
+                      "section: Hardware":  2,
+                      "section: Windows 11 readiness":  29
+                  },
+    "verdict":  {
+                    "code":  "haggle",
+                    "title":  "OK, use this to haggle",
+                    "reason":  "No deal-breakers. 4 issue(s) that lower the value: Battery health, Windows 11, Cycle count, +1 more. 7 item(s) could not be checked.",
+                    "topIssues":  [
+                                      "Battery health",
+                                      "Windows 11",
+                                      "Cycle count"
+                                  ],
+                    "askSeller":  [
+                                      "Has the battery been replaced? Will you replace it or lower the price?",
+                                      "Will you lower the price, as it cannot run Windows 11?",
+                                      "Is this laptop enrolled in Windows 10 Extended Security Updates?"
+                                  ],
+                    "askMore":  [
+
+                                ],
+                    "notChecked":  [
+                                       "Wear / power-on hours",
+                                       "SMART table",
+                                       "BitLocker (C:)",
+                                       "TPM",
+                                       "Secure Boot",
+                                       "BIOS password",
+                                       "Event logs"
+                                   ]
+                },
+    "results":  [
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Make/Model",
+                        "Value":  "Lenovo ThinkPad T470",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Serial number",
+                        "Value":  "DEMOT470HG",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  true
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "BIOS",
+                        "Value":  "N1QET98W (1.73 ), last BIOS update 2024-03-11  (laptop from about 2016 or later, CPU launch year)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "CPU",
+                        "Value":  "Intel(R) Core(TM) i5-7300U CPU @ 2.60GHz  (2 cores / 4 threads)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "RAM",
+                        "Value":  "8 GB in 1 of 2 slot(s), 2133 MHz",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "RAM upgrade",
+                        "Value":  "1 free slot(s)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Graphics",
+                        "Value":  "Intel(R) HD Graphics 620  1366x768 @ 60 Hz",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Screen",
+                        "Value":  "Built-in panel (no name reported)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Windows",
+                        "Value":  "Microsoft Windows 10 Pro build 19045, first installed 2019-02-03, last major update 2023-06-14",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Activation",
+                        "Name":  "Activation",
+                        "Value":  "Activated",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Activation",
+                        "Name":  "Licence channel",
+                        "Value":  "OEM (came with the laptop)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Design capacity",
+                        "Value":  "24000 mWh",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Full charge now",
+                        "Value":  "13920 mWh  (source: powercfg)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Battery health",
+                        "Value":  "58 %  (80+ good, 60-80 fair, \u003c60 replace)",
+                        "Status":  "FAIL",
+                        "Severity":  "Major",
+                        "Advice":  "Worn out: expect well under half the original runtime. Budget for a new battery.",
+                        "AskSeller":  "Has the battery been replaced? Will you replace it or lower the price?",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Cycle count",
+                        "Value":  "640",
+                        "Status":  "WARN",
+                        "Severity":  "Minor",
+                        "Advice":  "Many charge cycles: the battery will keep wearing faster from here.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Charge now",
+                        "Value":  "45 %  (on AC power)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Charging",
+                        "Value":  "Charging at 45 % (18 W)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Drive",
+                        "Value":  "ST500LM030-2E717D  466 GB  HDD  SATA",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Drive type",
+                        "Value":  "Spinning hard drive",
+                        "Status":  "WARN",
+                        "Severity":  "Minor",
+                        "Advice":  "Hard disks are slow and fragile compared with an SSD. Budget for an SSD upgrade.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Windows health",
+                        "Value":  "Healthy",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Wear / power-on hours",
+                        "Value":  "Not readable for this drive",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Needs Administrator.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "SMART table",
+                        "Value":  "Not available (NVMe drive, RAID mode, or not Administrator)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Normal for NVMe drives: Windows\u0027 own wear and error numbers above are used instead.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Volume C:",
+                        "Value":  "212 GB free of 465 GB",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Write speed",
+                        "Value":  "92 MB/s  (HDD, best of 1; good is 60+)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Azure AD joined",
+                        "Value":  "NO",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "MDM enrolled",
+                        "Value":  "No",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Domain joined",
+                        "Value":  "NO",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Autopilot",
+                        "Value":  "No company profile found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "Windows only records this when it was set up with internet; a reset with internet is the final test.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "MDM enrolment (registry)",
+                        "Value":  "None",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Management/remote sw",
+                        "Value":  "None found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Absolute / Computrace",
+                        "Value":  "Not found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "BitLocker (C:)",
+                        "Value":  "Not readable",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Needs Administrator.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "TPM",
+                        "Value":  "Not readable",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Needs Administrator.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Secure Boot",
+                        "Value":  "Not readable",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Needs Administrator.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Local accounts",
+                        "Value":  "Sam",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  true
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "BIOS password",
+                        "Value":  "Not readable (needs Administrator)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Check by hand: press F1 at startup - the BIOS must open with NO password prompt.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Age",
+                        "Value":  "From about 2016 or later (CPU launch year: Intel Core 7th gen); Windows first installed 8 years ago, last big update 3 years ago; BIOS last updated 2024-03.",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Event logs",
+                        "Value":  "Not checked",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Crash and error history needs Administrator. Run it again and approve the admin prompt.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Wi-Fi adapter",
+                        "Value":  "Intel(R) Dual Band Wireless-AC 8265",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Bluetooth",
+                        "Value":  "Found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Webcam",
+                        "Value":  "Integrated Camera",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Audio devices",
+                        "Value":  "2 found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Devices with errors",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Windows 11 readiness",
+                        "Name":  "Processor family",
+                        "Value":  "Intel Core 7th gen (too old for Windows 11)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Windows 11 readiness",
+                        "Name":  "TPM",
+                        "Value":  "Not readable without Administrator",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Windows 11 readiness",
+                        "Name":  "Boot mode",
+                        "Value":  "Not readable without Administrator",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Windows 11 readiness",
+                        "Name":  "Windows 10 updates",
+                        "Value":  "Only if enrolled in Extended Security Updates (until 12 Oct 2027)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Home and Pro get security updates only through the free consumer Extended Security Updates, and only once the owner enrols. If it is not enrolled, you can enrol it yourself in Settings \u003e Windows Update.",
+                        "AskSeller":  "Is this laptop enrolled in Windows 10 Extended Security Updates?",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Windows 11 readiness",
+                        "Name":  "Windows 11",
+                        "Value":  "Stuck on Windows 10, no security updates after 12 Oct 2027",
+                        "Status":  "FAIL",
+                        "Severity":  "Major",
+                        "Advice":  "The processor (Intel Core 7th gen) is too old for Windows 11. Windows 10 has security updates only if the owner enrols in Extended Security Updates, until 12 Oct 2027; after that it is unsafe online.",
+                        "AskSeller":  "Will you lower the price, as it cannot run Windows 11?",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stress test",
+                        "Name":  "Clock start -\u003e end",
+                        "Value":  "2690 -\u003e 2360 MHz  (-12%)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stress test",
+                        "Name":  "Peak temp",
+                        "Value":  "88 C",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "Warm under load, which is normal for thin laptops.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    }
+                ]
+}

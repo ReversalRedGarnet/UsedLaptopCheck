@@ -1,0 +1,706 @@
+{
+    "tool":  "UsedLaptopCheck",
+    "version":  "4.4",
+    "generated":  "2026-12-04T10:12:00",
+    "elapsedSeconds":  72,
+    "admin":  true,
+    "options":  {
+                    "full":  false,
+                    "skipSpeedTest":  false,
+                    "skipStress":  false
+                },
+    "keyFacts":  [
+                     {
+                         "name":  "Make/Model",
+                         "value":  "Dell Latitude 7420",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Serial number",
+                         "value":  "DEMO7420GD",
+                         "identifying":  true
+                     },
+                     {
+                         "name":  "CPU",
+                         "value":  "11th Gen Intel(R) Core(TM) i5-1145G7 @ 2.60GHz  (4 cores / 8 threads)",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "RAM",
+                         "value":  "16 GB in 2 of 2 slot(s), 3200 MHz",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Drive",
+                         "value":  "SAMSUNG MZVLB512HBJQ-000L7  477 GB  SSD  NVMe",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Battery health",
+                         "value":  "91 %  (80+ good, 60-80 fair, \u003c60 replace)",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "Windows",
+                         "value":  "Microsoft Windows 11 Pro build 26100, first installed 2021-09-14, last major update 2025-10-20",
+                         "identifying":  false
+                     },
+                     {
+                         "name":  "BIOS",
+                         "value":  "1.31.0, last BIOS update 2025-11-02  (laptop from about 2021 or later, CPU launch year)",
+                         "identifying":  false
+                     }
+                 ],
+    "timingsMs":  {
+                      "section: Identity":  126,
+                      "section: Activation":  30,
+                      "section: Battery":  27,
+                      "section: Storage":  6,
+                      "section: Locks":  41,
+                      "section: Stability":  127,
+                      "section: Hardware":  3
+                  },
+    "verdict":  {
+                    "code":  "good",
+                    "title":  "Looks good",
+                    "reason":  "No problems found by the automatic checks. 1 item(s) could not be checked.",
+                    "topIssues":  [
+
+                                  ],
+                    "askSeller":  [
+
+                                  ],
+                    "askMore":  [
+
+                                ],
+                    "notChecked":  [
+                                       "SMART table"
+                                   ]
+                },
+    "results":  [
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Make/Model",
+                        "Value":  "Dell Latitude 7420",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Serial number",
+                        "Value":  "DEMO7420GD",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  true
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "BIOS",
+                        "Value":  "1.31.0, last BIOS update 2025-11-02  (laptop from about 2021 or later, CPU launch year)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "CPU",
+                        "Value":  "11th Gen Intel(R) Core(TM) i5-1145G7 @ 2.60GHz  (4 cores / 8 threads)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "RAM",
+                        "Value":  "16 GB in 2 of 2 slot(s), 3200 MHz",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "RAM upgrade",
+                        "Value":  "No free slot",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Upgrading means replacing a stick, not adding one.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Graphics",
+                        "Value":  "Intel(R) Iris(R) Xe Graphics  1920x1080 @ 60 Hz",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Screen",
+                        "Value":  "AUO 0F9D (maker/product code, no name reported)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Identity",
+                        "Name":  "Windows",
+                        "Value":  "Microsoft Windows 11 Pro build 26100, first installed 2021-09-14, last major update 2025-10-20",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Activation",
+                        "Name":  "Activation",
+                        "Value":  "Activated",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Activation",
+                        "Name":  "Licence channel",
+                        "Value":  "OEM (came with the laptop)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Design capacity",
+                        "Value":  "63000 mWh",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Full charge now",
+                        "Value":  "57330 mWh  (source: powercfg)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Battery health",
+                        "Value":  "91 %  (80+ good, 60-80 fair, \u003c60 replace)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Cycle count",
+                        "Value":  "212",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Charge now",
+                        "Value":  "72 %  (on AC power)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Battery",
+                        "Name":  "Charging",
+                        "Value":  "Charging at 72 % (31 W)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Drive",
+                        "Value":  "SAMSUNG MZVLB512HBJQ-000L7  477 GB  SSD  NVMe",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Windows health",
+                        "Value":  "Healthy",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Power-on hours",
+                        "Value":  "4120 h  (~172 days)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Wear used",
+                        "Value":  "6 %",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Drive temp",
+                        "Value":  "38 C",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "SMART table",
+                        "Value":  "Not available (NVMe drive, RAID mode, or not Administrator)",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "Normal for NVMe drives: Windows\u0027 own wear and error numbers above are used instead.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Drive predicts failure",
+                        "Value":  "No",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Volume C:",
+                        "Value":  "301 GB free of 476 GB",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Storage",
+                        "Name":  "Write speed",
+                        "Value":  "1480 MB/s  (NVMe, best of 2; good is 300+)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Azure AD joined",
+                        "Value":  "NO",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "MDM enrolled",
+                        "Value":  "No",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Domain joined",
+                        "Value":  "NO",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Autopilot",
+                        "Value":  "No company profile found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "Windows only records this when it was set up with internet; a reset with internet is the final test.",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "MDM enrolment (registry)",
+                        "Value":  "None",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Management/remote sw",
+                        "Value":  "None found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Absolute / Computrace",
+                        "Value":  "Not found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "BitLocker (C:)",
+                        "Value":  "Off",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "TPM",
+                        "Value":  "Present: True  Ready: True",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Secure Boot",
+                        "Value":  "On",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "Local accounts",
+                        "Value":  "Owner",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  true
+                    },
+                    {
+                        "Section":  "Locks",
+                        "Name":  "BIOS password",
+                        "Value":  "None set",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Age",
+                        "Value":  "From about 2021 or later (CPU launch year: Intel Core 11th gen); Windows first installed 5 years ago, last big update 13 months ago; the drive reports 4120 hours switched on (about 17 months of 8-hour use); BIOS last updated 2025-11.",
+                        "Status":  "INFO",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Fact",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Power loss / forced off",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Crash restarts",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Blue screens (BSOD)",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Disk errors",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stability",
+                        "Name":  "Hardware errors (WHEA)",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Wi-Fi adapter",
+                        "Value":  "Intel(R) Wi-Fi 6 AX201 160MHz",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Bluetooth",
+                        "Value":  "Found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Webcam",
+                        "Value":  "Integrated Webcam",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Audio devices",
+                        "Value":  "3 found",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Fingerprint reader",
+                        "Value":  "Goodix fingerprint",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Hardware",
+                        "Name":  "Devices with errors",
+                        "Value":  "0",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stress test",
+                        "Name":  "Clock start -\u003e end",
+                        "Value":  "3020 -\u003e 2810 MHz  (-7%)",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    },
+                    {
+                        "Section":  "Stress test",
+                        "Name":  "Peak temp",
+                        "Value":  "82 C",
+                        "Status":  "PASS",
+                        "Severity":  "None",
+                        "Advice":  "",
+                        "AskSeller":  "",
+                        "SellerCanFix":  false,
+                        "Kind":  "Check",
+                        "Identifying":  false
+                    }
+                ]
+}
