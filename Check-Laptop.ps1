@@ -92,7 +92,7 @@ if (-not $isAdmin -and -not $NoElevate -and -not $FromJson) {
         Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList $argList -ErrorAction Stop
         exit $HandOffExitCode
     } catch {
-        Write-Host "Admin was declined. Continuing with LIMITED checks (no full SMART, event logs or BitLocker)." -ForegroundColor Yellow
+        Write-Host "Admin was declined. Continuing with fewer checks (see the list below)." -ForegroundColor Yellow
         Write-Host ""
     }
 }
@@ -932,7 +932,12 @@ if ($FromJson) {
 }
 
 Write-Host "USED LAPTOP CHECK v$ScriptVersion  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')  -  Admin: $isAdmin" -ForegroundColor Cyan
-if (-not $isAdmin) { Write-Host "Not Administrator: SMART, event logs, BitLocker and TPM details will be missing." -ForegroundColor Yellow }
+if (-not $isAdmin) {
+    # The checks that came back "Needs Administrator" in a non-elevated test run (HP EliteBook 830 G6, Windows 11).
+    # The SATA SMART table was readable there without Administrator, but that differs between laptops.
+    Write-Host "Not Administrator: skipping drive wear and power-on hours, BitLocker, TPM, Secure Boot, BIOS password" -ForegroundColor Yellow
+    Write-Host "and crash history (event logs). On some laptops the drive's SMART table is missing too." -ForegroundColor Yellow
+}
 if (-not $script:VerboseOut) { Write-Host "" }
 
 # Everything below runs inside try/finally, so the verdict and the report files are written even if
