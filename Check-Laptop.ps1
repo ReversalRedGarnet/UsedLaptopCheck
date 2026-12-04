@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Used / refurbished laptop check for Windows 10 and 11 (v4.3).
+    Used / refurbished laptop check for Windows 10 and 11 (v4.4).
 
 .DESCRIPTION
     Read-only health check to run BEFORE you buy a second-hand laptop:
@@ -51,7 +51,7 @@ param(
     [Parameter(DontShow)][switch]$LaunchedElevated
 )
 
-$ScriptVersion = '4.3'
+$ScriptVersion = '4.4'
 $ErrorActionPreference = 'SilentlyContinue'
 # -Yes and -SkipManual are accepted for old instructions but do nothing: the run never asks questions.
 
@@ -108,7 +108,14 @@ $script:Results = New-Object System.Collections.Generic.List[object]
 $script:Section = 'Start'
 $SevRank = @{ DealBreaker = 3; Major = 2; Minor = 1; None = 0 }
 
+# Milliseconds per section (and per newer check), saved in the JSON as timingsMs to keep runtime visible.
+$script:Timings = [ordered]@{}
+$script:SectionStartMs = 0
+function Save-Timing([string]$Name, [double]$StartMs) { $script:Timings[$Name] = [int]($runTimer.Elapsed.TotalMilliseconds - $StartMs) }
+
 function Header([string]$Title, [string]$Section) {
+    if ($script:Section -ne 'Start') { Save-Timing "section: $($script:Section)" $script:SectionStartMs }
+    $script:SectionStartMs = $runTimer.Elapsed.TotalMilliseconds
     $script:Section = if ($Section) { $Section } else { $Title }
     Write-Host ""; Write-Host "=== $Title ===" -ForegroundColor Cyan
 }
@@ -218,6 +225,9 @@ $script:TempFiles     = New-Object System.Collections.Generic.List[string]
 $script:StressSync    = $null
 $script:StressPool    = $null
 $script:StressWorkers = @()
+$script:PohHours      = $null   # drive power-on hours, filled in by the storage section for the age line
+$script:PowerCycles   = $null   # drive power cycles (SMART 12), for the same sanity check
+$script:DriveUnbranded = $false # a no-name drive: its SMART readings are not trusted
 
 function Stop-StressTest {
     # Safe to call more than once. The flag stops each worker within one 1 MB hash (a few ms).
@@ -265,6 +275,8 @@ function Get-Verdict {
 
     $ask = New-Object System.Collections.Generic.List[string]
     foreach ($r in $ranked) { if ($r.AskSeller -and -not $ask.Contains($r.AskSeller)) { $ask.Add($r.AskSeller) } }
+    # Facts can carry a question too (e.g. Windows 10 ESU enrolment): asked after the issues.
+    foreach ($r in $script:Results) { if ($r.Kind -eq 'Fact' -and $r.AskSeller -and -not $ask.Contains($r.AskSeller)) { $ask.Add($r.AskSeller) } }
 
     return [pscustomobject]@{
         Code       = $code
@@ -272,9 +284,18 @@ function Get-Verdict {
         Reason     = $reason
         TopIssues  = @($ranked | Select-Object -First 3)
         AllIssues  = $ranked
-        AskSeller  = @($ask)
+        AskSeller  = @($ask | Select-Object -First 5)   # the 5 most important: shown on screen and first in the reports
+        AskMore    = @($ask | Select-Object -Skip 5)    # the rest: in the .txt under "More questions" and in the JSON
         NotChecked = $notChecked
     }
+}
+
+# The hands-on reminder. The BIOS password stays on it only when the check could not read it (INFO, or no result).
+function Get-HandCheckLine {
+    $pw = @($script:Results | Where-Object { $_.Name -eq 'BIOS password' })
+    $pwRead = $pw.Count -gt 0 -and @($pw | Where-Object { $_.Status -eq 'INFO' }).Count -eq 0
+    if ($pwRead) { return 'Still check by hand: keyboard, screen, trackpad, ports, speakers, hinges, fan and charger.' }
+    return 'Still check by hand: keyboard, screen, trackpad, ports, speakers, hinges, fan, charger and the BIOS password.'
 }
 
 # Names of the results shown as "key facts" in the .txt summary and in the JSON's machine block.
@@ -300,12 +321,14 @@ function Save-Reports($verdict) {
         admin          = [bool]$isAdmin
         options        = [ordered]@{ full = [bool]$Full; skipSpeedTest = [bool]$SkipSpeedTest; skipStress = [bool]$SkipStress }
         keyFacts       = $factList
+        timingsMs      = $script:Timings
         verdict        = [ordered]@{
             code       = $verdict.Code
             title      = $verdict.Title
             reason     = $verdict.Reason
             topIssues  = @($verdict.TopIssues | ForEach-Object { $_.Name })
             askSeller  = @($verdict.AskSeller)
+            askMore    = @($verdict.AskMore)
             notChecked = @($verdict.NotChecked | ForEach-Object { $_.Name })
         }
         # .ToArray(), not @(...): in PowerShell 5.1 @() on a generic List throws "Argument types do not match".
@@ -334,13 +357,17 @@ function Save-Reports($verdict) {
         $L.Add(''); $L.Add('Ask the seller:')
         foreach ($q in $verdict.AskSeller) { $L.Add("  - $q") }
     }
+    if ($verdict.AskMore.Count -gt 0) {
+        $L.Add(''); $L.Add('More questions:')
+        foreach ($q in $verdict.AskMore) { $L.Add("  - $q") }
+    }
     if ($verdict.NotChecked.Count -gt 0) {
         $L.Add(''); $L.Add('Could not be checked: ' + (($verdict.NotChecked | ForEach-Object { $_.Name }) -join ', '))
     }
     $L.Add(''); $L.Add('Key facts:')
     foreach ($k in $facts.Keys) { $L.Add(("  {0,-15} {1}" -f $k, $facts[$k])) }
     $L.Add('')
-    $L.Add('Still check by hand: keyboard, screen, trackpad, ports, speakers, hinges, fan, charger and the BIOS password.')
+    $L.Add((Get-HandCheckLine))
     $L.Add("Every result is in $reportBase.json. This report contains the laptop's serial number - share it carefully.")
     $txt = ($L -join "`r`n") + "`r`n"
 
@@ -358,6 +385,417 @@ function Save-Reports($verdict) {
     return @()
 }
 
+# ======================================================================================
+# Judgement functions. Each takes plain inputs and records its result(s) with Say, so every
+# bad path can be tested with made-up data. Reading WMI / the registry happens in the
+# sections below (inside try/catch) or in the Get-* functions, never in the Test-* ones.
+# ======================================================================================
+
+$AskRelease = "Can you remove it from the company's management and show me it is released, before I pay?"
+
+# Licence channel. Description looks like "Windows(R) Operating System, VOLUME_KMSCLIENT channel";
+# ProductKeyChannel like "Volume:GVLK", "Volume:MAK", "OEM:DM", "Retail".
+# A KMS client re-activates against the company's KMS server every 180 days at most;
+# off that network it drops back to "not activated" when GracePeriodRemaining (minutes) runs out.
+function Test-LicenceChannel($lic) {
+    $licDesc = [string]$lic.Description; $licKeyCh = [string]$lic.ProductKeyChannel
+    $licDays = $null
+    if ($lic.GracePeriodRemaining -gt 0) { $licDays = [math]::Floor($lic.GracePeriodRemaining / 1440) }
+    if ($licDesc -match 'VOLUME_KMSCLIENT' -or $licKeyCh -match 'GVLK') {
+        $kmsHost = [string]$lic.DiscoveredKeyManagementServiceMachineName
+        if (-not $kmsHost) { $kmsHost = [string]$lic.KeyManagementServiceMachine }
+        $licValue = "Volume (KMS client)$(if ($null -ne $licDays) { ", activation runs out in $licDays days" })"
+        Say "Licence channel" $licValue -Sev Major -SellerFix `
+            -Advice "Activated by a company server; this usually expires within about 6 months off their network" `
+            -Ask "Can you install a retail or OEM Windows licence before I buy?"
+        # Kept as its own row: it names the previous owner's organisation, so it is marked identifying.
+        if ($kmsHost) { Say "KMS server" $kmsHost -Identifying }
+    } elseif ($licDesc -match 'VOLUME_MAK' -or $licKeyCh -match 'MAK') {
+        Say "Licence channel" "Volume (MAK key, company licence)" -Sev Minor -SellerFix `
+            -Advice "Activated with a company volume key. It stays activated, but the licence may belong to the company, not the laptop." `
+            -Ask "Does the Windows licence come with the laptop, and is it transferable?"
+    } else {
+        $licName = if ($licDesc -match 'OEM' -or $licKeyCh -match 'OEM') { 'OEM (came with the laptop)' }
+                   elseif ($licDesc -match 'RETAIL' -or $licKeyCh -match 'Retail') { 'Retail' }
+                   else { "$licKeyCh".Trim() }
+        if ($licName) { Say "Licence channel" $licName 'PASS' } else { Say "Licence channel" "Not reported" 'INFO' }
+    }
+}
+
+# Autopilot. Microsoft: HKLM\SOFTWARE\Microsoft\Provisioning\Diagnostics\Autopilot holds the downloaded
+# profile; CloudAssignedTenantDomain / CloudAssignedTenantId are blank when the device is not registered.
+# Windows only writes this when it was set up WITH internet, so blank means "no profile seen", not "free".
+function Test-Autopilot([bool]$KeyExists, $Ap) {
+    if (-not $KeyExists) {
+        Say "Autopilot" "No Autopilot information on this laptop" 'INFO' -Advice "Older Windows, or never set up with internet. A reset with internet is the only full test."
+        return
+    }
+    $apDomain = ([string]$Ap.CloudAssignedTenantDomain).Trim(); $apTenant = ([string]$Ap.CloudAssignedTenantId).Trim()
+    if ($apDomain -or $apTenant) {
+        Say "Autopilot" "Registered to $(if ($apDomain) { $apDomain } else { "tenant $apTenant" })" -Sev DealBreaker -SellerFix -Identifying `
+            -Advice "After a reset, Windows will ask for the company's login and will not let you set it up as your own." `
+            -Ask "Has this laptop been released from the company's Autopilot / Intune?"
+    } else {
+        Say "Autopilot" "No company profile found" 'PASS' -KeepAdvice -Advice "Windows only records this when it was set up with internet; a reset with internet is the final test."
+    }
+}
+
+# MDM enrolment from HKLM\SOFTWARE\Microsoft\Enrollments\<GUID> (ProviderID, UPN). Not formally documented;
+# Intune uses ProviderID "MS DM Server". Every Windows 11 PC has BUILT-IN entries with ProviderIDs
+# "Local Authority", "Deploy Authority" and "Cloud Authority": those are not MDM and are ignored.
+$BuiltInEnrollmentProviders = @('Local Authority', 'Deploy Authority', 'Cloud Authority')
+function Test-MdmEnrollments($Entries) {
+    if ($null -eq $Entries) { Say "MDM enrolment (registry)" "Not readable" 'INFO'; return }
+    $mdm = @($Entries | Where-Object { ($_.ProviderID -and $BuiltInEnrollmentProviders -notcontains $_.ProviderID) -or $_.UPN })
+    if ($mdm.Count -gt 0) {
+        $desc = ($mdm | Select-Object -First 3 | ForEach-Object { "$(if ($_.ProviderID) { $_.ProviderID } else { 'unknown provider' })$(if ($_.UPN) { " ($($_.UPN))" })" }) -join '; '
+        Say "MDM enrolment (registry)" $desc -Sev DealBreaker -SellerFix -Identifying `
+            -Advice "Enrolled in a company's device management (such as Intune): they can control, lock or wipe it remotely." -Ask $AskRelease
+    } else {
+        Say "MDM enrolment (registry)" "None" 'PASS'
+    }
+}
+
+# BIOS / setup password state, normalised by Get-BiosPasswordState: Readable, Reason, Set (names), Key.
+function Test-BiosPassword($State) {
+    if (-not $State.Readable) {
+        Say "BIOS password" "Not readable ($($State.Reason))" 'INFO' `
+            -Advice "Check by hand: press $($State.Key) at startup - the BIOS must open with NO password prompt."
+    } elseif (@($State.Set).Count -gt 0) {
+        Say "BIOS password" "Set: $(@($State.Set) -join ', ')" -Sev Major -SellerFix `
+            -Advice "A BIOS password blocks BIOS changes (a power-on password blocks starting at all). Only the owner can remove it; makers often refuse without proof of purchase." `
+            -Ask "Please remove the BIOS password before I pay"
+    } else {
+        Say "BIOS password" "None set" 'PASS'
+    }
+}
+
+# Lenovo_BiosPasswordSettings.PasswordState is a bit field (Lenovo WMI deployment guide: 1 power-on,
+# 2 supervisor, 4 hard disk; later guides/community: 8 or 64 system management, 128 certificate instead of supervisor).
+function ConvertFrom-LenovoPasswordState([int]$PwState) {
+    $names = @()
+    if ($PwState -band 1)   { $names += 'Power-on' }
+    if ($PwState -band 2)   { $names += 'Supervisor' }
+    if ($PwState -band 4)   { $names += 'Hard disk' }
+    if ($PwState -band 72)  { $names += 'System management' }
+    if ($PwState -band 128) { $names += 'Supervisor certificate' }
+    $known = 1 -bor 2 -bor 4 -bor 8 -bor 64 -bor 128
+    if ($PwState -band (-bnot $known)) { $names += "Other (code $PwState)" }
+    return ,$names
+}
+
+function Get-BiosPasswordState([string]$Maker) {
+    $st = [pscustomobject]@{ Readable = $false; Reason = ''; Set = @(); Key = 'F10 (HP), F2 (Dell) or F1 (Lenovo)' }
+    $denied = if (-not $isAdmin) { 'needs Administrator' } else { 'not available on this model' }
+    if ($Maker -match 'HP|Hewlett') {
+        $st.Key = 'F10'
+        # HP docs: HP_BIOSPassword instances ("Setup Password", "Power-On Password"), IsSet 1 = set, 0 = blank.
+        try {
+            $pw = @(Get-CimInstance -Namespace root\HP\InstrumentedBIOS -ClassName HP_BIOSPassword -ErrorAction Stop)
+            $st.Readable = $pw.Count -gt 0
+            $st.Set = @($pw | Where-Object { [int]$_.IsSet -eq 1 } | ForEach-Object { [string]$_.Name })
+            if (-not $st.Readable) { $st.Reason = 'not reported' }
+        } catch { $st.Reason = $denied }
+    } elseif ($Maker -match 'Dell') {
+        $st.Key = 'F2'
+        # Dell BIOS WMI (2018+ models, no agent needed): PasswordObject, NameId Admin/System, IsPasswordSet 1/0.
+        try {
+            $pw = @(Get-CimInstance -Namespace root\dcim\sysman\wmisecurity -ClassName PasswordObject -ErrorAction Stop)
+            $st.Readable = $pw.Count -gt 0
+            $st.Set = @($pw | Where-Object { [int]$_.IsPasswordSet -eq 1 } | ForEach-Object {
+                switch ([string]$_.NameId) { 'Admin' { 'Admin (setup)' } 'System' { 'System (power-on)' } default { [string]$_.NameId } } })
+        } catch {
+            # Older Dells: DCIM_BIOSPassword, only present when Dell Command | Monitor is installed.
+            try {
+                $pw = @(Get-CimInstance -Namespace root\dcim\sysman -ClassName DCIM_BIOSPassword -ErrorAction Stop)
+                $st.Readable = $pw.Count -gt 0
+                $st.Set = @($pw | Where-Object { "$($_.IsSet)" -match '^(1|True)$' } | ForEach-Object { [string]$_.AttributeName })
+            } catch { $st.Reason = $denied }
+        }
+    } elseif ($Maker -match 'Lenovo') {
+        $st.Key = 'F1 (ThinkPad) or F2'
+        try {
+            $pw = Get-CimInstance -Namespace root\wmi -ClassName Lenovo_BiosPasswordSettings -ErrorAction Stop | Select-Object -First 1
+            if ($pw) { $st.Readable = $true; $st.Set = ConvertFrom-LenovoPasswordState ([int]$pw.PasswordState) } else { $st.Reason = 'not reported' }
+        } catch { $st.Reason = $denied }
+    } else {
+        $st.Reason = 'no BIOS interface for this make'
+    }
+    return $st
+}
+
+# Absolute (Computrace). Researchers (Kaspersky, Black Hat 2014): the BIOS module rewrites autochk.exe, which
+# installs the rpcnetp service; that downloads rpcnet. Files rpcnet/rpcnetp .exe/.dll in System32 / SysWOW64.
+# Newer agents install under "Absolute Software". The BIOS module state comes from the maker's BIOS WMI.
+function Test-Absolute($Services, $Files, $BiosItems) {
+    $svc = @($Services); $fil = @($Files); $bio = @($BiosItems)
+    $active = @($bio | Where-Object { $_.Name -notmatch 'Permanent' -and $_.Value -match '^\s*(Active|Activated|Enable|Enabled)\s*$' })
+    if ($svc.Count -gt 0 -or $fil.Count -gt 0 -or $active.Count -gt 0) {
+        $parts = @()
+        if ($svc.Count)    { $parts += "service: $($svc -join ', ')" }
+        if ($fil.Count)    { $parts += "files: $(($fil | ForEach-Object { Split-Path $_ -Leaf } | Select-Object -Unique) -join ', ')" }
+        if ($active.Count) { $parts += "BIOS module: $(($active | ForEach-Object { $_.Value }) -join ', ')" }
+        Say "Absolute / Computrace" ($parts -join '; ') -Sev Major -SellerFix `
+            -Advice "Anti-theft tracking the owner (often a company) can use to locate, lock or wipe this laptop. The BIOS module reinstalls it after a reset." `
+            -Ask "Has this laptop been removed from the Absolute account, and the Absolute agent deactivated?"
+    } else {
+        $state = @($bio | Where-Object { $_.Name -notmatch 'Permanent' } | ForEach-Object { "$($_.Value)" })
+        $biosTxt = if ($state.Count) { " (BIOS module: $($state -join ', '))" } else { '' }
+        Say "Absolute / Computrace" "Not found$biosTxt" 'PASS'
+    }
+}
+
+function Get-AbsoluteBiosItems([string]$Maker) {
+    $items = @()
+    try {
+        if ($Maker -match 'HP|Hewlett') {
+            $items = @(Get-CimInstance -Namespace root\HP\InstrumentedBIOS -ClassName HP_BIOSEnumeration -ErrorAction Stop |
+                Where-Object { $_.Name -match 'Absolute|Computrace' } | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Value = [string]$_.CurrentValue } })
+        } elseif ($Maker -match 'Dell') {
+            $items = @(Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName EnumerationAttribute -ErrorAction Stop |
+                Where-Object { $_.AttributeName -match 'Absolute|Computrace' } | ForEach-Object { [pscustomobject]@{ Name = [string]$_.AttributeName; Value = (@($_.CurrentValue) -join ',') } })
+        } elseif ($Maker -match 'Lenovo') {
+            # Lenovo_BiosSetting.CurrentSetting is "Name,Value" (optionally followed by ";[help]").
+            $items = @(Get-CimInstance -Namespace root\wmi -ClassName Lenovo_BiosSetting -ErrorAction Stop |
+                Where-Object { $_.CurrentSetting -match '^(Computrace|Absolute)' } | ForEach-Object {
+                    $kv = ([string]$_.CurrentSetting -split ';')[0] -split ','
+                    [pscustomobject]@{ Name = $kv[0]; Value = $(if ($kv.Count -gt 1) { $kv[1] } else { '' }) } })
+        }
+    } catch {}
+    return ,$items
+}
+
+# Charging. root\wmi BatteryStatus (PowerOnline, Charging, ChargeRate) is undocumented and officially unsupported,
+# so the documented Win32_Battery.BatteryStatus (2 = on AC, 3 = full, 6-9 = charging) is the fallback.
+function Get-ChargeState {
+    $st = [pscustomobject]@{ HasBattery = $false; OnAC = $null; Charging = $null; Pct = $null; RateMw = $null }
+    $wb = Get-CimInstance Win32_Battery | Select-Object -First 1
+    $bs = $null
+    try { $bs = Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus -ErrorAction Stop | Select-Object -First 1 } catch {}
+    if (-not $wb -and -not $bs) { return $st }
+    $st.HasBattery = $true
+    if ($wb) { $st.Pct = [int]$wb.EstimatedChargeRemaining }
+    if ($bs -and $null -ne $bs.PowerOnline) {
+        $st.OnAC = [bool]$bs.PowerOnline
+        $st.Charging = [bool]$bs.Charging -or ($bs.ChargeRate -gt 0)
+        $st.RateMw = [int]$bs.ChargeRate
+    } elseif ($wb) {
+        $st.OnAC = $wb.BatteryStatus -in 2, 3, 6, 7, 8, 9
+        $st.Charging = $wb.BatteryStatus -in 6, 7, 8, 9
+    }
+    return $st
+}
+
+# Plugged in but not charging. Battery-care modes (HP Battery Care / Adaptive Battery Optimizer,
+# Lenovo Conservation mode, Dell "Primarily AC use") stop charging on purpose at about 50-80 %,
+# so 50-94 % is Minor ("may be a charge limit") and only below 50 % is Major.
+function Test-Charging($St) {
+    if (-not $St.HasBattery) { return }
+    if ($null -eq $St.OnAC) { Say "Charging" "Not readable" 'INFO'; return }
+    if (-not $St.OnAC) { Say "Charging" "Not plugged in - not tested" 'INFO' -Advice "Plug in the charger and check that the battery icon shows charging."; return }
+    $pctTxt = if ($null -ne $St.Pct) { "$($St.Pct) %" } else { 'unknown %' }
+    $askChg = "Can you show me it charging with this charger? Is the charger original?"
+    if ($St.Charging) {
+        Say "Charging" "Charging at $pctTxt$(if ($St.RateMw -gt 0) { " ($([math]::Round($St.RateMw / 1000, 1)) W)" })" 'PASS'
+    } elseif ($null -ne $St.Pct -and $St.Pct -ge 95) {
+        Say "Charging" "Full ($pctTxt), not charging - normal" 'PASS'
+    } elseif ($null -ne $St.Pct -and $St.Pct -ge 50) {
+        Say "Charging" "Plugged in but not charging at $pctTxt" -Sev Minor -Ask $askChg `
+            -Advice "May be a battery-care charge limit (HP Battery Care, Lenovo Conservation mode, Dell Primarily AC). If not, the charger, port or battery is faulty."
+    } else {
+        Say "Charging" "Plugged in but not charging at $pctTxt" -Sev Major -Ask $askChg `
+            -Advice "Plugged in but not charging: the charger, charging port or battery is faulty."
+    }
+}
+
+# Processor -> rough launch year and Windows 11 support (Microsoft's lists: Intel Core 8th gen+, AMD Ryzen 2000+).
+# Anything else (Celeron, Pentium, Athlon, Atom, ARM) is "unknown": check Microsoft's list by hand.
+$IntelGenYear = @{ 4 = 2013; 5 = 2015; 6 = 2015; 7 = 2016; 8 = 2018; 9 = 2019; 10 = 2020; 11 = 2021; 12 = 2022; 13 = 2023; 14 = 2024 }
+$RyzenSeriesYear = @{ 1 = 2017; 2 = 2018; 3 = 2019; 4 = 2020; 5 = 2021; 6 = 2022; 7 = 2023; 8 = 2024; 9 = 2024 }
+function Get-CpuInfo([string]$CpuName) {
+    $n = $CpuName -replace '\((R|TM)\)', ''
+    $info = [pscustomobject]@{ Label = ''; Year = $null; Win11 = $null }
+    if ($n -match 'Core\s+Ultra') {
+        $info.Label = 'Intel Core Ultra'; $info.Year = 2024; $info.Win11 = $true
+    } elseif ($n -match 'Core\s+[im][3579]-(\d)Y\d\d') {
+        $gen = [int]$Matches[1]; $info.Label = "Intel Core ${gen}th gen"; $info.Year = $IntelGenYear[$gen]; $info.Win11 = $gen -ge 8
+    } elseif ($n -match 'Core\s+[im][3579]-(\d{3,5})') {
+        # 8265U -> 8; 10510U -> 10; 1165G7 -> 11 (4 digits starting with 1 = 10th gen and later); 520M -> 1st gen.
+        $num = $Matches[1]
+        $gen = if ($num.Length -eq 5 -or ($num.Length -eq 4 -and $num.StartsWith('1'))) { [int]$num.Substring(0, 2) } elseif ($num.Length -eq 3) { 1 } else { [int]$num.Substring(0, 1) }
+        $info.Label = "Intel Core $(if ($gen -eq 1) { '1st' } elseif ($gen -eq 2) { '2nd' } elseif ($gen -eq 3) { '3rd' } else { "${gen}th" }) gen"
+        $info.Year = $IntelGenYear[$gen]; $info.Win11 = $gen -ge 8
+    } elseif ($n -match 'Core\s+[357]\s+\d{3}') {
+        $info.Label = 'Intel Core (Series 1)'; $info.Year = 2024; $info.Win11 = $true
+    } elseif ($n -match 'Ryzen\s+AI') {
+        $info.Label = 'AMD Ryzen AI'; $info.Year = 2024; $info.Win11 = $true
+    } elseif ($n -match 'Ryzen\s+(?:Threadripper\s+)?\d?\s*(?:PRO\s+)?(\d)\d{3}') {
+        $ser = [int]$Matches[1]; $info.Label = "AMD Ryzen ${ser}000 series"; $info.Year = $RyzenSeriesYear[$ser]; $info.Win11 = $ser -ge 2
+    } else {
+        $info.Label = ($n -replace '\s+', ' ').Trim()
+    }
+    return $info
+}
+
+# Windows 10 only: one decision line. Support: Windows 10 ended 14 Oct 2025; consumer Extended Security
+# Updates (ESU) were extended in June 2026 to 12 Oct 2027. Update $Win10EsuEnd if Microsoft moves it again.
+$Win10EsuEnd = [datetime]'2027-10-12'
+# Consumer ESU covers only Home, Pro, Pro Education and Pro for Workstations (Microsoft's consumer ESU page),
+# and only if the owner enrols. Enterprise / Education get updates only through a company's paid ESU licence.
+# LTSC/LTSB editions have their own lifecycle dates.
+function Get-Win10UpdateChannel([string]$Caption) {
+    if ($Caption -match 'LTSC|LTSB') { return 'LTSC' }
+    if ($Caption -match 'Pro Education|Workstation') { return 'Consumer' }
+    if ($Caption -match 'Enterprise|Education') { return 'Commercial' }
+    if ($Caption -match 'Home|Pro') { return 'Consumer' }
+    return 'Unknown'
+}
+
+function Test-Windows10($CpuInfo, [string]$TpmSpec, [bool]$TpmReadable, $Uefi, [int]$RamGB, [int]$DiskGB, [datetime]$Now, [string]$Caption) {
+    $channel = Get-Win10UpdateChannel $Caption
+    $edName  = if ($Caption -match 'IoT Enterprise') { 'IoT Enterprise' } elseif ($Caption -match 'Enterprise') { 'Enterprise' } elseif ($Caption -match 'Education') { 'Education' } else { '' }
+    $esuOpen = $Now -lt $Win10EsuEnd
+    $support = if (-not $esuOpen) { "no more security updates" }
+               elseif ($channel -eq 'Consumer') { "security updates only if the owner enrols in Extended Security Updates, until 12 Oct 2027" }
+               elseif ($channel -eq 'Commercial') { "no free security updates for the $edName edition" }
+               elseif ($channel -eq 'LTSC') { "security updates until its own LTSC end date" }
+               else { "security updates only through Extended Security Updates, until 12 Oct 2027" }
+
+    # Fact line: where this copy of Windows 10 gets its security updates.
+    if (-not $esuOpen) {
+        Say "Windows 10 updates" "Ended 12 Oct 2027"
+    } elseif ($channel -eq 'Consumer') {
+        Say "Windows 10 updates" "Only if enrolled in Extended Security Updates (until 12 Oct 2027)" `
+            -Advice "Home and Pro get security updates only through the free consumer Extended Security Updates, and only once the owner enrols. If it is not enrolled, you can enrol it yourself in Settings > Windows Update." `
+            -Ask "Is this laptop enrolled in Windows 10 Extended Security Updates?"
+    } elseif ($channel -eq 'Commercial') {
+        Say "Windows 10 updates" "Windows 10 $($edName): not covered by free consumer updates" -Sev Minor -SellerFix `
+            -Advice "Consumer Extended Security Updates cover only Home, Pro, Pro Education and Workstations. $edName gets updates only through a company's paid licence, which does not come with the laptop. Reinstalling Windows as Pro (most business laptops have a Pro licence in the BIOS) fixes this." `
+            -Ask "Can you reinstall Windows as Pro, with the laptop's own licence?"
+    } elseif ($channel -eq 'LTSC') {
+        Say "Windows 10 updates" "Windows 10 LTSC: own support dates, not covered by consumer updates" `
+            -Advice "LTSC editions follow their own end-of-support dates (Microsoft's lifecycle pages). It is a company edition: check the activation line above."
+    } else {
+        Say "Windows 10 updates" "Edition not recognised ($Caption)" 'INFO'
+    }
+
+    $fixes = @()
+    if ($TpmReadable -and $TpmSpec -notmatch '^2\.0') { $fixes += "switch on the firmware TPM (Intel PTT / AMD fTPM) in the BIOS" }
+    if ($Uefi -eq $false) { $fixes += "switch the BIOS to UEFI mode (the disk must be converted with MBR2GPT)" }
+    if ($RamGB -gt 0 -and $RamGB -lt 4) { $fixes += "add RAM (4 GB needed)" }
+    if ($DiskGB -gt 0 -and $DiskGB -lt 64) { $fixes += "fit a bigger drive (64 GB needed)" }
+    if ($CpuInfo.Win11 -eq $true) {
+        Say "Windows 11" "Can upgrade to Windows 11$(if ($fixes.Count) { ' after changes' })" -Sev Minor -SellerFix `
+            -Advice "Runs Windows 10 ($support). The free Windows 11 upgrade supports this processor$(if ($fixes.Count) { '; first ' + ($fixes -join ', ') })." `
+            -Ask "Can you upgrade it to Windows 11 before I buy?"
+    } elseif ($CpuInfo.Win11 -eq $false) {
+        $stuckValue = if (-not $esuOpen) { "Stuck on Windows 10, no more security updates" }
+                      elseif ($channel -eq 'Commercial') { "Stuck on Windows 10, no free security updates ($edName)" }
+                      elseif ($channel -eq 'LTSC') { "Stuck on Windows 10 LTSC (check its end-of-support date)" }
+                      else { "Stuck on Windows 10, no security updates after 12 Oct 2027" }
+        Say "Windows 11" $stuckValue -Sev Major `
+            -Advice "The processor ($($CpuInfo.Label)) is too old for Windows 11. Windows 10 has $support; after that it is unsafe online." `
+            -Ask "Will you lower the price, as it cannot run Windows 11?"
+    } else {
+        Say "Windows 11" "Upgrade unclear for this processor" -Sev Minor `
+            -Advice "Could not tell whether Windows 11 supports '$($CpuInfo.Label)': check Microsoft's supported-processor list. Windows 10 has $support."
+    }
+}
+
+# Original Windows install date. Win32_OperatingSystem.InstallDate is reset by every feature update; earlier
+# dates survive in HKLM\SYSTEM\Setup\Source OS (Updated on ...)\InstallDate (Unix time; widely used, not documented).
+function Get-InstallDates($OsInstall) {
+    $dates = @(); if ($OsInstall) { $dates += [datetime]$OsInstall }
+    try {
+        Get-ChildItem -LiteralPath 'HKLM:\SYSTEM\Setup' -ErrorAction Stop | Where-Object { $_.PSChildName -like 'Source OS*' } | ForEach-Object {
+            $v = (Get-ItemProperty -LiteralPath $_.PSPath).InstallDate
+            if ($v) { $dates += [DateTimeOffset]::FromUnixTimeSeconds([int64]$v).LocalDateTime }
+        }
+    } catch {}
+    $first = $null; if ($dates.Count) { $first = ($dates | Sort-Object | Select-Object -First 1) }
+    return [pscustomobject]@{ First = $first; Last = $OsInstall }
+}
+
+function Format-Ago([int]$Days) {
+    $unit, $n = if ($Days -lt 14) { 'day', $Days } elseif ($Days -lt 60) { 'week', [math]::Round($Days / 7) } elseif ($Days -lt 730) { 'month', [math]::Round($Days / 30.4) } else { 'year', [math]::Round($Days / 365.25) }
+    return "$n $unit$(if ($n -ne 1) { 's' })"
+}
+
+# One plain-English line. The BIOS date is the date of the LAST BIOS UPDATE, not the machine's age,
+# so the age comes from the processor's launch year.
+# The CPU launch year is the EARLIEST the laptop can be from, not its age.
+# Power-on hours are doubted when they are implausible: very few minutes per power-on, or very few hours
+# for a laptop whose processor is 4+ years old. On an unbranded drive the readings are called unreliable.
+function Get-PohDoubt($PohHours, $PowerCycles, $CpuYear, [int]$NowYear, [bool]$Unbranded) {
+    $why = $null; $branded = ''
+    if ($PowerCycles -ge 20 -and $PohHours -lt ($PowerCycles * 0.5)) {
+        $why = "only about $([math]::Round(60 * $PohHours / $PowerCycles)) minutes per power-on over $PowerCycles power-ons"
+        $branded = 'unusual, the drive may report hours wrongly'
+    } elseif ($CpuYear -and ($NowYear - $CpuYear) -ge 4 -and $PohHours -lt 200) {
+        $why = "very low for a laptop from $CpuYear or later"
+        $branded = 'the drive was probably replaced, or it reports hours wrongly'
+    }
+    if (-not $why) { return $null }
+    if ($Unbranded) { return "${why}: unreliable, unbranded drives often report wrong values" }
+    return "${why}: $branded"
+}
+
+function Get-AgeLine($CpuInfo, $FirstInstall, $LastInstall, $PohHours, $BiosDate, [datetime]$Now, $PowerCycles, [bool]$Unbranded) {
+    $parts = @()
+    if ($CpuInfo.Year) { $parts += "From about $($CpuInfo.Year) or later (CPU launch year: $($CpuInfo.Label))" }
+    if ($LastInstall) {
+        $firstDays = [int]($Now - $FirstInstall).TotalDays; $lastDays = [int]($Now - $LastInstall).TotalDays
+        $txt = if ($FirstInstall -lt $LastInstall.AddDays(-2)) { "Windows first installed $(Format-Ago $firstDays) ago, last big update $(Format-Ago $lastDays) ago" } else { "Windows installed $(Format-Ago $firstDays) ago" }
+        if ($firstDays -lt 30) { $txt += " (normal for a refurbished laptop; the crash log only covers those $(Format-Ago $firstDays))" }
+        elseif ($firstDays -lt 365) { $txt += " (normal for a refurbished laptop)" }
+        $parts += $txt
+    }
+    if ($PohHours -gt 0) {
+        $pohTxt = "the drive reports $PohHours hours switched on (about $(Format-Ago ([math]::Max(1, [int]($PohHours / 8)))) of 8-hour use)"
+        $doubt = Get-PohDoubt $PohHours $PowerCycles $CpuInfo.Year $Now.Year $Unbranded
+        if ($doubt) { $pohTxt += " - $doubt" }
+        $parts += $pohTxt
+    }
+    if ($BiosDate) { $parts += "BIOS last updated $(([datetime]$BiosDate).ToString('yyyy-MM'))" }
+    $line = $parts -join '; '
+    if ($line) { $line = $line.Substring(0, 1).ToUpper() + $line.Substring(1) + '.' }
+    return $line
+}
+
+# No-name drive. SATA drives carry no vendor field: Windows copies the model's first word into VEN_ of the
+# disk's PNPDeviceID (this laptop: "SSD 256GB" -> VEN_SSD&PROD_256GB). NVMe disks always show VEN_NVME, so for
+# them only the model name counts. Returns why the drive looks unbranded, or $null.
+function Get-UnbrandedDriveReason([string]$Model, [string]$PnpId) {
+    $genericWord = '^(SSD|HDD|SATA\d?|SATAIII|NVME|PCIE|M\.?2|2280|2\.5"?|GENERIC|SOLID|STATE|DISK|DRIVE|DEVICE|\d+(\.\d+)?(GB|TB|G|T)?)$'
+    $words = @($Model.ToUpper() -split '[\s_\-]+' | Where-Object { $_ })
+    if ($words.Count -gt 0 -and @($words | Where-Object { $_ -notmatch $genericWord }).Count -eq 0) { return "model name '$($Model.Trim())' has no brand" }
+    if ($PnpId -match 'VEN_([^&]*)&') {
+        $ven = $Matches[1]
+        if ($ven -match '^(SSD|SATA\d?|SATAIII|GENERIC|\d+(\.\d+)?(GB|TB|G|T))$') { return "vendor ID '$ven' is generic" }
+    }
+    return $null
+}
+
+# RAM upgrade room. Win32_PhysicalMemoryArray.MemoryDevices (slot count) is often wrong on laptops.
+# LPDDR memory (SMBIOSMemoryType 27-30, 35) is always soldered; so is RAM whose locator says on-board.
+function Test-RamSlots($Modules, [int]$Slots) {
+    $mods = @($Modules)
+    if ($mods.Count -eq 0) { Say "RAM upgrade" "Not readable" 'INFO'; return }
+    $soldered = @($mods | Where-Object { $_.SMBIOSMemoryType -in 27, 28, 29, 30, 35 -or [string]$_.DeviceLocator -match 'onboard|on board|soldered|memory down' })
+    if ($soldered.Count -eq $mods.Count) {
+        Say "RAM upgrade" "Soldered to the board (cannot be upgraded)" -Advice "Make sure the amount of RAM is enough for you now."
+        return
+    }
+    $solderedTxt = if ($soldered.Count) { "; $([math]::Round(($soldered | Measure-Object Capacity -Sum).Sum / 1GB)) GB is soldered" } else { '' }
+    if ($Slots -lt $mods.Count -or $Slots -le 0) {
+        Say "RAM upgrade" "Slot count looks wrong ($Slots reported for $($mods.Count) module(s))$solderedTxt" -Advice "Some RAM may be soldered. Check the specifications for this model before planning an upgrade."
+    } elseif ($Slots - $mods.Count -le 0) {
+        Say "RAM upgrade" "No free slot$solderedTxt" -Advice "Upgrading means replacing a stick, not adding one."
+    } else {
+        Say "RAM upgrade" "$($Slots - $mods.Count) free slot(s)$solderedTxt"
+    }
+}
+
 Write-Host "USED LAPTOP CHECK v$ScriptVersion  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')  -  Admin: $isAdmin" -ForegroundColor Cyan
 if (-not $isAdmin) { Note "Not Administrator: SMART, event logs, BitLocker and TPM details will be missing." }
 
@@ -367,7 +805,7 @@ try {
 
 # ---------- 1. Identity ----------
 Header "1. IDENTITY (compare with the ad and the sticker on the bottom)" 'Identity'
-$cs = $null; $cpu = $null; $os = $null; $ramGB = 0
+$cs = $null; $cpu = $null; $os = $null; $ramGB = 0; $installDates = $null
 try {
     $cs   = Get-CimInstance Win32_ComputerSystem
     $bios = Get-CimInstance Win32_BIOS
@@ -378,12 +816,17 @@ try {
     $makeModel = if ($csMaker -and $csModel.StartsWith($csMaker, [StringComparison]::OrdinalIgnoreCase)) { $csModel } else { "$csMaker $csModel".Trim() }
     Say "Make/Model"    $makeModel
     Say "Serial number" $bios.SerialNumber -Identifying
-    Say "BIOS"          "$($bios.SMBIOSBIOSVersion)  dated $(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { 'unknown' })  (rough age of the machine)"
+    # The BIOS date is the last BIOS update, not the machine's age; the CPU launch year is the earliest it can be from.
+    $biosCpuYear = $null; try { $biosCpuYear = (Get-CpuInfo ([string]$cpu.Name)).Year } catch {}
+    Say "BIOS"          "$($bios.SMBIOSBIOSVersion), last BIOS update $(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { 'unknown' })$(if ($biosCpuYear) { "  (laptop from about $biosCpuYear or later, CPU launch year)" })"
     Say "CPU"           "$(([string]$cpu.Name).Trim())  ($($cpu.NumberOfCores) cores / $($cpu.NumberOfLogicalProcessors) threads)"
     $ram   = @(Get-CimInstance Win32_PhysicalMemory)
     $ramGB = [math]::Round(($ram | Measure-Object Capacity -Sum).Sum / 1GB)
     $slots = (Get-CimInstance Win32_PhysicalMemoryArray | Measure-Object MemoryDevices -Sum).Sum
     Say "RAM" "$ramGB GB in $($ram.Count) of $slots slot(s)$(if ($ram.Count -gt 0) { ", $($ram[0].Speed) MHz" })"
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try { Test-RamSlots $ram ([int]$slots) } catch { Say "RAM upgrade" "Not readable" 'INFO' }
+    Save-Timing 'RAM slots' $t0
     Get-CimInstance Win32_VideoController | ForEach-Object {
         Say "Graphics" "$($_.Name)  $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate) Hz"
     }
@@ -396,7 +839,12 @@ try {
         $shown = if ($n) { $n } elseif ($mfr -or $prod) { "$mfr $prod (maker/product code, no name reported)".Trim() } else { 'Built-in panel (no name reported)' }
         Say "Screen" $shown
     }
-    Say "Windows" "$($os.Caption) build $($os.BuildNumber), installed $(if ($os.InstallDate) { $os.InstallDate.ToString('yyyy-MM-dd') } else { 'unknown' })"
+    # InstallDate resets on every feature update; the original date comes from the Source OS keys (same as the age line).
+    try { $installDates = Get-InstallDates $os.InstallDate } catch {}
+    $winInstTxt = if (-not $os.InstallDate) { 'installed unknown' }
+                  elseif ($installDates -and $installDates.First -and $installDates.First -lt $os.InstallDate.AddDays(-2)) { "first installed $($installDates.First.ToString('yyyy-MM-dd')), last major update $($os.InstallDate.ToString('yyyy-MM-dd'))" }
+                  else { "installed $($os.InstallDate.ToString('yyyy-MM-dd'))" }
+    Say "Windows" "$($os.Caption) build $($os.BuildNumber), $winInstTxt"
     if ($os.Caption -match 'Enterprise') {
         # On its own this is only information; the licence channel (section 2) and the locks (section 5) judge it.
         Say "Edition" "Enterprise (usually an ex-company laptop)" -Advice "The licence and lock checks below show whether that is a problem."
@@ -421,31 +869,7 @@ try {
         Say "Activation" $(if ($lic.LicenseStatus -eq 1) { 'Activated' } else { "Not activated (status $($lic.LicenseStatus))" }) 'PASS' `
             -Sev $(if ($lic.LicenseStatus -ne 1) { 'Minor' }) -Advice $actAdvice -Ask $actAsk -SellerFix
 
-        # Licence channel. Description looks like "Windows(R) Operating System, VOLUME_KMSCLIENT channel";
-        # ProductKeyChannel like "Volume:GVLK", "Volume:MAK", "OEM:DM", "Retail".
-        # A KMS client re-activates against the company's KMS server every 180 days at most;
-        # off that network it drops back to "not activated" when GracePeriodRemaining (minutes) runs out.
-        $licDesc = [string]$lic.Description; $licKeyCh = [string]$lic.ProductKeyChannel
-        $licDays = if ($lic.GracePeriodRemaining -gt 0) { [math]::Floor($lic.GracePeriodRemaining / 1440) } else { $null }
-        if ($licDesc -match 'VOLUME_KMSCLIENT' -or $licKeyCh -match 'GVLK') {
-            $kmsHost = [string]$lic.DiscoveredKeyManagementServiceMachineName
-            if (-not $kmsHost) { $kmsHost = [string]$lic.KeyManagementServiceMachine }
-            $licValue = "Volume (KMS client)$(if ($null -ne $licDays) { ", activation runs out in $licDays days" })"
-            Say "Licence channel" $licValue -Sev Major -SellerFix `
-                -Advice "Activated by a company server; this usually expires within about 6 months off their network" `
-                -Ask "Can you install a retail or OEM Windows licence before I buy?"
-            # Kept as its own row: it names the previous owner's organisation, so it is marked identifying.
-            if ($kmsHost) { Say "KMS server" $kmsHost -Identifying }
-        } elseif ($licDesc -match 'VOLUME_MAK' -or $licKeyCh -match 'MAK') {
-            Say "Licence channel" "Volume (MAK key, company licence)" -Sev Minor -SellerFix `
-                -Advice "Activated with a company volume key. It stays activated, but the licence may belong to the company, not the laptop." `
-                -Ask "Does the Windows licence come with the laptop, and is it transferable?"
-        } else {
-            $licName = if ($licDesc -match 'OEM' -or $licKeyCh -match 'OEM') { 'OEM (came with the laptop)' }
-                       elseif ($licDesc -match 'RETAIL' -or $licKeyCh -match 'Retail') { 'Retail' }
-                       else { "$licKeyCh".Trim() }
-            if ($licName) { Say "Licence channel" $licName 'PASS' } else { Say "Licence channel" "Not reported" 'INFO' }
-        }
+        Test-LicenceChannel $lic
     }
 } catch { SectionFailed $_ }
 
@@ -504,6 +928,19 @@ try {
     if ($bsd) { Say "Battery model" "$($bsd.ManufactureName) $($bsd.DeviceName)" }
     $b = Get-CimInstance Win32_Battery | Select-Object -First 1
     if ($b) { Say "Charge now" "$($b.EstimatedChargeRemaining) %  ($(if (Test-OnBattery) { 'on battery' } else { 'on AC power' }))" }
+
+    # Plugged in but not charging? Re-read once after 2 s in case the charger was only just connected.
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try {
+        $chg = Get-ChargeState
+        if ($chg.HasBattery -and $chg.OnAC -and -not $chg.Charging -and $chg.Pct -lt 95) {
+            Start-Sleep -Seconds 2
+            $chg2 = Get-ChargeState
+            if ($chg2.Charging -or -not $chg2.OnAC) { $chg = $chg2 }
+        }
+        Test-Charging $chg
+    } catch { Say "Charging" "Not readable" 'INFO' }
+    Save-Timing 'Charging' $t0
 } catch { SectionFailed $_ }
 
 # ---------- 4. Storage ----------
@@ -513,8 +950,21 @@ try {
     $askDrive = "Will you replace the drive before the sale?"
     try { $disks = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.BusType -ne 'USB' }) } catch {}
     if ($disks.Count -eq 0) { Say "Drive" "Drive details not readable" 'INFO' }
+    $diskDrives = @(); try { $diskDrives = @(Get-CimInstance Win32_DiskDrive -ErrorAction Stop) } catch {}
     foreach ($pd in $disks) {
         Say "Drive" "$($pd.FriendlyName)  $([math]::Round($pd.Size/1GB)) GB  $($pd.MediaType)  $($pd.BusType)"
+        $t0 = $runTimer.Elapsed.TotalMilliseconds
+        try {
+            $ddPnp = [string](@($diskDrives | Where-Object { "$($_.Index)" -eq "$($pd.DeviceId)" }) | Select-Object -First 1).PNPDeviceID
+            $unbrandedWhy = Get-UnbrandedDriveReason ([string]$pd.FriendlyName) $ddPnp
+            if ($unbrandedWhy) {
+                $script:DriveUnbranded = $true
+                Say "Drive brand" "Unbranded replacement drive: its health readings may not be trustworthy" -Sev Minor `
+                    -Advice "The $unbrandedWhy. No-name drives often report wrong SMART values (hours, wear, temperature), so the PASS lines for this drive prove little." `
+                    -Ask "Was the drive replaced, and is there a warranty on it?"
+            }
+        } catch { Say "Drive brand" "Not readable" 'INFO' }
+        Save-Timing 'Drive brand' $t0
         if ($pd.HealthStatus -eq 'Healthy') { Say "Windows health" $pd.HealthStatus 'PASS' }
         elseif ($pd.HealthStatus -in 'Warning', 'Unhealthy') {
             Say "Windows health" $pd.HealthStatus -Sev DealBreaker -Advice "Windows itself reports this drive as unhealthy: it may fail soon and lose data." -Ask $askDrive
@@ -524,7 +974,10 @@ try {
         }
         $rc = $pd | Get-StorageReliabilityCounter
         if ($rc) {
-            if ($null -ne $rc.PowerOnHours) { Say "Power-on hours" "$($rc.PowerOnHours) h  (~$([math]::Round($rc.PowerOnHours/24)) days)" }
+            if ($null -ne $rc.PowerOnHours) {
+                Say "Power-on hours" "$($rc.PowerOnHours) h  (~$([math]::Round($rc.PowerOnHours/24)) days)"
+                if ($null -eq $script:PohHours) { $script:PohHours = [int64]$rc.PowerOnHours }   # for the age line
+            }
             if ($null -ne $rc.Wear) {
                 Say "Wear used" "$($rc.Wear) %" 'PASS' -Sev $(if ($rc.Wear -ge 50) { 'Minor' }) -Advice "The SSD has used half or more of its rated life."
             }
@@ -572,9 +1025,9 @@ try {
                     198 { if ($rawv -gt 0) { $sev = 'DealBreaker' }; $adv = "Sectors the drive could not read in its own self-test: the drive is failing."; $ask = $askDrive }
                     199 { if ($rawv -gt 0) { $sev = 'Minor' }; $adv = "Data transfer errors, usually a loose or faulty internal cable." }
                     { $_ -in 177, 231, 233 } { $shown = "$cur % left (normalized)"; if ($cur -lt 50) { $sev = 'Minor' }; $adv = "The SSD has used more than half of its rated life." }
-                    9   { $judged = $false; $shown = "$rawv h (~$([math]::Round($rawv/24)) days)" }
+                    9   { $judged = $false; $shown = "$rawv h (~$([math]::Round($rawv/24)) days)"; if ($null -eq $script:PohHours) { $script:PohHours = [int64]$rawv } }
                     194 { $judged = $false; $shown = "$($rawv -band 0xFF) C" }
-                    12  { $judged = $false }
+                    12  { $judged = $false; if ($null -eq $script:PowerCycles) { $script:PowerCycles = [int64]$rawv } }
                 }
                 $smartRead++
                 if ($sev) { $smartBad++ }
@@ -662,7 +1115,6 @@ if ($SkipSpeedTest) {
 Header "5. COMPANY / OWNER LOCKS (should all be 'No')" 'Locks'
 $sb = $null; $uefi = $null
 try {
-    $askRelease = "Can you remove it from the company's management and show me it is released, before I pay?"
     $dsreg = dsregcmd /status 2>$null
     # Fields such as MdmUrl are simply absent when not enrolled: return '' instead of indexing a null match.
     $dsregValue = { param($pattern) $mt = $dsreg | Select-String $pattern | Select-Object -First 1; if ($mt) { $mt.Matches[0].Groups[1].Value } else { '' } }
@@ -681,12 +1133,56 @@ try {
     Say "Domain joined" $(if ($domJoined) { "YES ($($cs.Domain))" } else { 'NO' }) 'PASS' -Sev $(if ($domJoined) { 'DealBreaker' }) -SellerFix -Identifying:$domJoined `
         -Advice "Joined to a company network domain: it is still set up as a company PC." -Ask "Can you remove it from the domain and reset Windows before I pay?"
 
-    $mgmtPat = 'TeamViewer|AnyDesk|Absolute|Computrace|Intune|CrowdStrike|Sophos|SentinelOne|ManageEngine|Kaseya|ConnectWise|ScreenConnect|Splashtop|LogMeIn|Citrix|Zscaler|Forcepoint|Carbon Black|Tanium'
+    # Autopilot: the biggest trap with ex-company laptops (after a reset it asks for the company login).
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try {
+        $apKey = 'HKLM:\SOFTWARE\Microsoft\Provisioning\Diagnostics\Autopilot'
+        $apExists = Test-Path -LiteralPath $apKey
+        $apProps = $null
+        if ($apExists) { $apProps = Get-ItemProperty -LiteralPath $apKey }
+        Test-Autopilot $apExists $apProps
+    } catch { Say "Autopilot" "Not readable" 'INFO' }
+    Save-Timing 'Autopilot' $t0
+
+    # MDM enrolment from the registry: dsregcmd's MdmUrl only shows up in some join states.
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try {
+        $enrKey = 'HKLM:\SOFTWARE\Microsoft\Enrollments'
+        $enrEntries = $null
+        if (Test-Path -LiteralPath $enrKey) {
+            $enrEntries = @(Get-ChildItem -LiteralPath $enrKey | ForEach-Object {
+                $p = Get-ItemProperty -LiteralPath $_.PSPath
+                [pscustomobject]@{ Key = $_.PSChildName; ProviderID = ([string]$p.ProviderID).Trim(); UPN = ([string]$p.UPN).Trim() }
+            })
+        }
+        Test-MdmEnrollments $enrEntries
+    } catch { Say "MDM enrolment (registry)" "Not readable" 'INFO' }
+    Save-Timing 'MDM registry' $t0
+
+    # Absolute / Computrace has its own check below, so it is not in this list.
+    $mgmtPat = 'TeamViewer|AnyDesk|Intune|CrowdStrike|Sophos|SentinelOne|ManageEngine|Kaseya|ConnectWise|ScreenConnect|Splashtop|LogMeIn|Citrix|Zscaler|Forcepoint|Carbon Black|Tanium'
     $mgmt = @(Get-Service | Where-Object { $_.DisplayName -match $mgmtPat -or $_.Name -match $mgmtPat })
     $mgmtNames = ($mgmt | Select-Object -First 4 | ForEach-Object { $_.DisplayName }) -join '; '
     Say "Management/remote sw" $(if ($mgmt.Count -gt 0) { $mgmtNames } else { 'None found' }) 'PASS' -Sev $(if ($mgmt.Count -gt 0) { 'Major' }) -SellerFix `
         -Advice "Company or remote-control software is installed: someone else may be able to watch, control or lock this laptop." `
         -Ask "Can you uninstall the remote-control / management software (or reset Windows) before I pay?"
+
+    # Absolute / Computrace: services, files and the BIOS persistence module.
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try {
+        # Get-Service, not Win32_Service: listing every service's path through CIM took ~1.9 s.
+        $absSvc = @(Get-Service | Where-Object { $_.Name -match '^rpcnetp?$' -or $_.DisplayName -match 'Absolute|Computrace' } |
+            ForEach-Object { "$($_.Name) ($($_.Status))" })
+        $absFiles = @(foreach ($d in "$env:windir\System32", "$env:windir\SysWOW64") {
+            foreach ($fn in 'rpcnet.exe', 'rpcnetp.exe', 'rpcnet.dll', 'rpcnetp.dll') { $fp = Join-Path $d $fn; if (Test-Path -LiteralPath $fp) { $fp } }
+        })
+        # Newer Absolute agents install under "Absolute Software".
+        $absFiles += @(foreach ($pf in $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+            if ($pf) { $fp = Join-Path $pf 'Absolute Software'; if (Test-Path -LiteralPath $fp) { $fp } }
+        })
+        Test-Absolute $absSvc $absFiles (Get-AbsoluteBiosItems ([string]$cs.Manufacturer))
+    } catch { Say "Absolute / Computrace" "Not readable" 'INFO' }
+    Save-Timing 'Absolute' $t0
 
     $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive
     if ($bl) {
@@ -718,11 +1214,24 @@ try {
     }
     $users = @(Get-LocalUser | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
     if ($users.Count -gt 0) { Say "Local accounts" ($users -join ', ') -Identifying }
-    Note "(By hand: press F10 or F2 at boot - the BIOS must open with NO password prompt.)"
+
+    # BIOS / setup password through the maker's BIOS WMI (read-only). Not readable -> INFO with the "press F10/F2" advice.
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
+    try { Test-BiosPassword (Get-BiosPasswordState ([string]$cs.Manufacturer)) }
+    catch { Say "BIOS password" "Not readable" 'INFO' -Advice "Check by hand: press F10 (HP), F2 (Dell) or F1 (Lenovo) at startup - the BIOS must open with NO password prompt." }
+    Save-Timing 'BIOS password' $t0
 } catch { SectionFailed $_ }
 
 # ---------- 6. Stability history ----------
 Header "6. STABILITY HISTORY (last 30 days of Windows logs)" 'Stability'
+# Age sanity: processor generation, original Windows install, drive power-on hours, BIOS update date.
+$t0 = $runTimer.Elapsed.TotalMilliseconds
+try {
+    if (-not $installDates) { $installDates = Get-InstallDates $os.InstallDate }
+    $ageLine = Get-AgeLine (Get-CpuInfo ([string]$cpu.Name)) $installDates.First $installDates.Last $script:PohHours $bios.ReleaseDate (Get-Date) $script:PowerCycles $script:DriveUnbranded
+    if ($ageLine) { Say "Age" $ageLine } else { Say "Age" "Not enough information" 'INFO' }
+} catch { Say "Age" "Not readable" 'INFO' }
+Save-Timing 'Age' $t0
 try {
     if (-not $isAdmin) {
         Say "Event logs" "Not checked" 'INFO' -Advice "Crash and error history needs Administrator. Run it again and approve the admin prompt."
@@ -785,24 +1294,24 @@ try {
         -Advice "Usually just missing drivers or a pending restart; Windows Update often fixes it."
 } catch { SectionFailed $_ }
 
-# ---------- 7b. Windows 11 readiness (only on Windows 10) ----------
+# ---------- 7b. Windows 10 support and Windows 11 upgrade (only on Windows 10) ----------
+# The details are shown as plain facts; ONE line (Test-Windows10) decides:
+# "Can upgrade to Windows 11" (Minor) or "Stuck on Windows 10" (Major), from the processor, TPM, UEFI, RAM and storage.
 if ($os -and [int]$os.BuildNumber -lt 22000) {
-    Header "7b. WINDOWS 11 READINESS (this PC runs Windows 10)" 'Windows 11 readiness'
+    Header "7b. WINDOWS 10 - CAN IT MOVE TO WINDOWS 11?" 'Windows 11 readiness'
+    $t0 = $runTimer.Elapsed.TotalMilliseconds
     try {
-        $w11Advice = "Windows 10 no longer gets free security updates; this laptop may not upgrade to Windows 11 as it is."
+        $cpuInfo = Get-CpuInfo ([string]$cpu.Name)
+        Say "Processor family" $(if ($null -eq $cpuInfo.Win11) { "$($cpuInfo.Label) (not on the simple Intel 8th gen+ / Ryzen 2000+ rule)" } else { "$($cpuInfo.Label) ($(if ($cpuInfo.Win11) { 'supported' } else { 'too old' }) for Windows 11)" })
         $t2 = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm
         $spec = if ($t2) { [string]$t2.SpecVersion } else { '' }
-        if ($spec -match '^2\.0') { Say "TPM 2.0" "Present ($spec)" 'PASS' }
-        elseif (-not $isAdmin) { Say "TPM 2.0" "Not readable" 'INFO' -Advice "Needs Administrator." }
-        else { Say "TPM 2.0" "Not found" -Sev Minor -Advice "Check the BIOS for TPM / Intel PTT / AMD fTPM and switch it on. $w11Advice" }
-        if ($null -eq $uefi) { Say "UEFI + Secure Boot" "Not readable" 'INFO' -Advice "Needs Administrator." }
-        elseif (-not $uefi) { Say "UEFI + Secure Boot" "Legacy BIOS mode" -Sev Minor -Advice "Windows 11 needs UEFI mode. $w11Advice" }
-        else { Say "UEFI + Secure Boot" "UEFI (Secure Boot is $(if ($sb) { 'on' } else { 'off, can be enabled' }))" 'PASS' }
-        Say "RAM (needs 4 GB+)" "$ramGB GB" 'PASS' -Sev $(if ($ramGB -lt 4) { 'Minor' }) -Advice "Too little memory for Windows 11. $w11Advice"
-        $diskGB = [math]::Round(((Get-PhysicalDisk | Where-Object { $_.BusType -ne 'USB' } | Measure-Object Size -Maximum).Maximum) / 1GB)
-        Say "Storage (needs 64 GB+)" "$diskGB GB" 'PASS' -Sev $(if ($diskGB -lt 64) { 'Minor' }) -Advice "Too little storage for Windows 11. $w11Advice"
-        Note "Windows 11 needs Intel 8th gen / AMD Ryzen 2000 or newer. Check Microsoft's supported-CPU list."
+        $tpmReadable = [bool]$t2 -or $isAdmin
+        Say "TPM" $(if ($spec) { "Version $spec" } elseif ($tpmReadable) { 'None found (may be switched off in the BIOS)' } else { 'Not readable without Administrator' })
+        Say "Boot mode" $(if ($null -eq $uefi) { 'Not readable without Administrator' } elseif ($uefi) { "UEFI (Secure Boot $(if ($sb) { 'on' } else { 'off' }))" } else { 'Legacy BIOS' })
+        $diskGB = [int][math]::Round(((Get-PhysicalDisk | Where-Object { $_.BusType -ne 'USB' } | Measure-Object Size -Maximum).Maximum) / 1GB)
+        Test-Windows10 $cpuInfo $spec $tpmReadable $uefi ([int]$ramGB) $diskGB (Get-Date) ([string]$os.Caption)
     } catch { SectionFailed $_ }
+    Save-Timing 'Windows 10 decision' $t0
 }
 
 # ---------- 8. CPU stress test ----------
@@ -942,13 +1451,14 @@ if ($SkipStress) {
         Write-Host ""
         Write-Host "   Ask the seller:" -ForegroundColor White
         foreach ($q in $verdict.AskSeller) { Write-Host "     - $q" -ForegroundColor Cyan }
+        if ($verdict.AskMore.Count -gt 0) { Write-Host "     ...and $($verdict.AskMore.Count) more question(s) (see the report)." -ForegroundColor DarkGray }
     }
     if ($verdict.NotChecked.Count -gt 0) {
         Write-Host ""
         Write-Host ("   Could not be checked: " + (($verdict.NotChecked | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Gray
     }
     Write-Host ""
-    Write-Host "   Still check by hand: keyboard, screen, trackpad, ports, speakers, hinges, fan, charger and the BIOS password." -ForegroundColor Cyan
+    Write-Host "   $(Get-HandCheckLine)" -ForegroundColor Cyan
     Write-Host "   Before paying: get a receipt with the serial number, and the warranty in writing." -ForegroundColor Cyan
     Write-Host "   Total time: $(Format-Elapsed $runTimer.Elapsed)" -ForegroundColor DarkGray
     $saved = @(Save-Reports $verdict)

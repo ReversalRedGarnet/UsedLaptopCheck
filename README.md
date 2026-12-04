@@ -8,16 +8,19 @@ It installs nothing and changes no settings. The only things it writes are two r
 
 ## What it checks
 
-1. **Identity.** Make, model, serial number, BIOS date (rough age), CPU, RAM (and free slots), graphics, screen, Windows edition.
-2. **Windows activation.** Whether Windows is activated, and how: a company volume (KMS) licence stops working within about 6 months off the company network.
-3. **Battery.** Health as a percentage of design capacity, cycle count, battery model.
-4. **Storage.** Windows health, power-on hours, wear, temperature, and the full SMART table on SATA drives (reallocated, pending and uncorrectable sectors, CRC errors, "drive predicts failure"). Disk write-speed test (a few seconds), judged against the drive type: NVMe, SATA SSD or hard disk.
-5. **Company and owner locks.** Azure AD, domain, MDM enrolment, management and remote-control software, BitLocker, TPM, Secure Boot, local accounts.
-6. **Stability history.** Last 30 days of crashes, blue screens, disk errors and hardware errors, with forced power-offs counted separately from real crashes.
-7. **Hardware present.** Wi-Fi, Bluetooth, webcam, audio, fingerprint reader, devices with driver errors. On Windows 10 it also checks Windows 11 readiness (TPM 2.0, UEFI, RAM, storage).
+1. **Identity.** Make, model, serial number, CPU, RAM (free slots, or soldered to the board), graphics, screen, Windows edition.
+2. **Windows activation.** Whether Windows is activated, and how: a company volume (KMS) licence stops working within about 6 months off the company network, and a MAK licence may not be transferable.
+3. **Battery.** Health as a percentage of design capacity, cycle count, battery model, and whether it actually charges on the charger.
+4. **Storage.** Windows health, power-on hours, wear, temperature, and the full SMART table on SATA drives (reallocated, pending and uncorrectable sectors, CRC errors, "drive predicts failure"). Disk write-speed test (a few seconds), judged against the drive type: NVMe, SATA SSD or hard disk. A no-name drive (a model name such as "SSD 256GB" with no brand) is flagged as an unbranded replacement: such drives often report wrong health values, so their PASS lines prove little, and implausible readings (such as a few minutes per power-on) are called unreliable.
+5. **Company and owner locks.** Azure AD, domain, MDM enrolment, Windows Autopilot (a company profile that takes the laptop back over after a reset), management and remote-control software, Absolute / Computrace anti-theft, BIOS password (HP, Dell and Lenovo, needs Administrator), BitLocker, TPM, Secure Boot, local accounts.
+6. **Stability history.** The earliest the laptop can be from ("from about 2018 or later": the processor's launch year, so the laptop may be newer; the BIOS date only shows the last BIOS update), when Windows was first installed, and the drive's power-on hours. Then the last 30 days of crashes, blue screens, disk errors and hardware errors, with forced power-offs counted separately from real crashes.
+7. **Hardware present.** Wi-Fi, Bluetooth, webcam, audio, fingerprint reader, devices with driver errors. On Windows 10 it says whether the laptop can move to Windows 11 (processor, TPM 2.0, UEFI, RAM, storage). It also says where that copy of Windows 10 gets its security updates, by edition:
+   - **Home, Pro, Pro Education, Pro for Workstations:** only if the owner has enrolled in the free consumer Extended Security Updates, until 12 October 2027. Ask the seller; if it is not enrolled, you can enrol it yourself in Settings > Windows Update.
+   - **Enterprise, Education, IoT Enterprise:** not covered by the free consumer updates, only by a company's paid licence, which does not come with the laptop. Flagged as a minor issue the seller can fix by reinstalling Windows as Pro.
+   - **LTSC:** its own end-of-support dates.
 8. **CPU stress test (30 seconds, 90 with `-Full`).** Clock speed and temperature under load, sampled every 2 seconds. On battery it still runs, but the clock result is shown as INFO (not judged), because laptops slow down on battery by design.
 
-At the end you get a verdict, the top issues, and a list of questions to ask the seller.
+At the end you get a verdict, the top issues, and the 5 most important questions to ask the seller, deal-breakers first. Any further questions are in the report files.
 
 ## How to use it
 
@@ -54,8 +57,8 @@ You can pass options to the launcher too, for example `Run-Check.bat -Full`.
 
 The verdict is one of four:
 
-- **Walk away.** A deal-breaker was found: a failing drive, recent crashes or blue screens, a company lock (Azure AD, domain, MDM), or no battery.
-- **Only if the seller fixes it.** A serious problem the seller can fix before you pay, such as BitLocker switched on or remote-management software installed.
+- **Walk away.** A deal-breaker was found: a failing drive, recent crashes or blue screens, a company lock (Azure AD, domain, MDM, Autopilot), or no battery.
+- **Only if the seller fixes it.** A serious problem the seller can fix before you pay, such as BitLocker switched on, a BIOS password, Absolute anti-theft still active, or remote-management software installed.
 - **OK, use this to haggle.** Nothing fatal, but things that lower the value, such as a worn battery, a hard disk instead of an SSD, or a slow drive.
 - **Looks good.** The automatic checks found no problems. You still need to do the hands-on checks.
 
@@ -72,11 +75,12 @@ Some rules of thumb:
 - A SATA drive with any pending or uncorrectable sectors, or "predicts failure", is a no.
 - "Power loss / forced off" events are normal on shop display laptops (switched off at closing time). "Crash restarts" are not.
 - A laptop joined to a company (Azure AD, domain, MDM) or running remote-management software can be locked. Ask the seller to remove it before you pay.
+- An unbranded drive is not a failure in itself, but do not trust its health numbers: ask whether it was replaced and whether it has a warranty.
 - Windows 10 laptops can usually run Windows 11 if the CPU is Intel 8th gen / AMD Ryzen 2000 or newer and TPM 2.0 is switched on in the BIOS.
 
 ## What it cannot check
 
-It cannot tell you if the BIOS has a password (press F10 or F2 at startup and see), whether the keyboard keys all work, or whether the screen has dead pixels. Check those by hand, together with the trackpad, ports, speakers, webcam, hinges, fan and charger. The test pages below help with the keyboard and screen. It also cannot see inside the case, so look for a swollen battery, missing screws and cracks.
+It reads the BIOS password state only on HP, Dell and Lenovo, and only as Administrator; on other laptops press F2, F10 or F1 at startup and see. It cannot tell you whether the keyboard keys all work, or whether the screen has dead pixels. Check those by hand, together with the trackpad, ports, speakers, webcam, hinges, fan and charger. The test pages below help with the keyboard and screen. It also cannot see inside the case, so look for a swollen battery, missing screws and cracks.
 
 A freshly reinstalled Windows has an empty event log, so "0 crashes" only means the log is new.
 
