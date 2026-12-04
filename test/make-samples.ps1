@@ -21,7 +21,7 @@ $scriptPath = Join-Path $root 'Check-Laptop.ps1'
 # Load the function definitions and the lookup tables from the script, without running it.
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
 $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
-$want = 'SevRank', 'KeyFactNames', 'AskRelease', 'BuiltInEnrollmentProviders', 'IntelGenYear', 'RyzenSeriesYear', 'Win10EsuEnd', 'ScriptVersion'
+$want = 'SevRank', 'KeyFactNames', 'SectionInfo', 'AskRelease', 'BuiltInEnrollmentProviders', 'IntelGenYear', 'RyzenSeriesYear', 'Win10EsuEnd', 'ScriptVersion'
 $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $want -contains $_.Left.VariablePath.UserPath } |
     ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
 function New-HtmlReport { return $null }   # the HTML is built below with -FromJson, the real path

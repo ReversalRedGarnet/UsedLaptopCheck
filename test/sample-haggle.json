@@ -52,14 +52,14 @@
                      }
                  ],
     "timingsMs":  {
-                      "section: Identity":  6,
-                      "section: Activation":  2,
+                      "section: Identity":  9,
+                      "section: Activation":  3,
                       "section: Battery":  6,
-                      "section: Storage":  6,
-                      "section: Locks":  14,
-                      "section: Stability":  3,
-                      "section: Hardware":  2,
-                      "section: Windows 11 readiness":  29
+                      "section: Storage":  5,
+                      "section: Locks":  11,
+                      "section: Stability":  6,
+                      "section: Hardware":  4,
+                      "section: Windows 11 readiness":  40
                   },
     "verdict":  {
                     "code":  "haggle",

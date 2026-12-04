@@ -27,11 +27,11 @@ At the end you get a verdict, the top issues, and the 5 most important questions
 1. Download this repository (green **Code** button, then **Download ZIP**) and unzip it. Copy the whole folder to a USB stick.
 2. At the seller's, plug the **charger** in and plug the USB stick in.
 3. Open the folder on the stick and double-click **Run-Check.bat**. Approve the Windows admin prompt (UAC). The check runs in a new window, and the first window closes by itself.
-4. Wait. There are no questions. When the check finishes, the report opens in the browser, and the results also stay in the terminal until you press a key.
+4. Wait. There are no questions. The terminal shows one line per section (OK, ISSUE, PARTLY when something could not be checked, or SKIPPED) and a live counter during the stress test. At the end it shows the verdict and the top 3 issues, and the full report opens in the browser.
 5. Read the verdict at the top of the report. Then do the **hands-on checks** further down: keyboard, screen, trackpad, ports, speakers and microphone, webcam, hinges, case and swollen battery, fan, charger and BIOS password. Mark each one Works, Problem or Not fitted; the verdict at the top updates as you go. The keyboard and screen tests open right inside the report.
 6. Press **Save final report** and save it on the USB stick. It saves a copy of the page with your answers in it. If the browser cannot show a save dialog, the copy goes to the laptop's Downloads folder: copy it to your stick, then delete it there.
 
-The run also leaves three files next to the script: `report-<serial>-<date>.html` (the report, without your hands-on answers), `report-<serial>-<date>.txt` (a short summary) and `report-<serial>-<date>.json` (every result).
+The run also leaves three files next to the script: `report-<serial>-<date>.html` (the report, without your hands-on answers), `report-<serial>-<date>.txt` (a summary, then every check line) and `report-<serial>-<date>.json` (every result).
 
 Run it as Administrator for the full results. Without admin rights, the full SMART table, the event logs and BitLocker details are skipped.
 
@@ -51,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\Check-Laptop.ps1 [options]
 | `-NoElevate` | Do not ask for admin rights (some checks are skipped). |
 | `-OutDir <folder>` | Save the report in this folder. |
 | `-NoOpen` | Do not open the HTML report in the browser at the end. |
+| `-Verbose` | Print every check in the terminal, not just one line per section. |
 | `-FromJson <file>` | Do not run the checks: rebuild the HTML report from a saved `report-*.json` (or a sample) and open it. |
 
 `-Yes` and `-SkipManual` from older versions are still accepted, but they do nothing now: the run never asks questions.

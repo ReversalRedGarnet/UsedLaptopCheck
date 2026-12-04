@@ -52,12 +52,12 @@
                      }
                  ],
     "timingsMs":  {
-                      "section: Identity":  126,
-                      "section: Activation":  30,
-                      "section: Battery":  27,
-                      "section: Storage":  6,
-                      "section: Locks":  41,
-                      "section: Stability":  127,
+                      "section: Identity":  193,
+                      "section: Activation":  35,
+                      "section: Battery":  34,
+                      "section: Storage":  7,
+                      "section: Locks":  56,
+                      "section: Stability":  198,
                       "section: Hardware":  3
                   },
     "verdict":  {

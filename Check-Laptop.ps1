@@ -62,6 +62,10 @@ param(
 
 $ScriptVersion = '4.4'
 $ErrorActionPreference = 'SilentlyContinue'
+# -Verbose (a built-in switch, from [CmdletBinding()]) prints every check like older versions; by default
+# the console shows one line per section. PowerShell's own verbose messages stay off either way.
+$script:VerboseOut = [bool]$PSBoundParameters['Verbose']
+$VerbosePreference = 'SilentlyContinue'
 # -Yes and -SkipManual are accepted for old instructions but do nothing: the run never asks questions.
 
 # Exit code that tells Run-Check.bat "the elevated window has taken over, close the launcher".
@@ -122,13 +126,61 @@ $script:Timings = [ordered]@{}
 $script:SectionStartMs = 0
 function Save-Timing([string]$Name, [double]$StartMs) { $script:Timings[$Name] = [int]($runTimer.Elapsed.TotalMilliseconds - $StartMs) }
 
+# ---------- console ----------
+# Default: one line per section, e.g. "  [ 4/8] Storage ............. ISSUE   (14 s)", written as
+# "running" when the section starts and overwritten in place (`r) when it ends. -Verbose: every check.
+# Console text is ASCII only: Windows PowerShell 5.1 consoles can mangle other characters.
+$SectionInfo = @{
+    'Identity' = @('1', 'Identity'); 'Activation' = @('2', 'Windows activation'); 'Battery' = @('3', 'Battery')
+    'Storage' = @('4', 'Storage'); 'Locks' = @('5', 'Company locks'); 'Stability' = @('6', 'Stability history')
+    'Hardware' = @('7', 'Hardware present'); 'Windows 11 readiness' = @('7b', 'Windows 11 upgrade'); 'Stress test' = @('8', 'CPU stress test')
+}
+$script:LinePrefix = ''
+$script:LineOpen = $false
+
+# Detail line: only with -Verbose.
+function Write-Detail([string]$Text, [string]$Color = 'Gray') { if ($script:VerboseOut) { Write-Host $Text -ForegroundColor $Color } }
+
+# Rewrite the open section line in place, e.g. "running 18/30 s".
+function Write-SectionProgress([string]$Text) {
+    if ($script:VerboseOut -or -not $script:LineOpen) { return }
+    Write-Host ("`r" + $script:LinePrefix + $Text.PadRight(44)) -NoNewline
+}
+
+# OK / ISSUE / PARTLY (some items could not be checked) / SKIPPED, from this section's results.
+function Get-SectionStatus([string]$Sec) {
+    $rows = @($script:Results | Where-Object { $_.Section -eq $Sec })
+    if (@($rows | Where-Object { $_.Status -eq 'FAIL' }).Count) { return @('ISSUE', 'Red') }
+    if (@($rows | Where-Object { $_.Status -eq 'WARN' }).Count) { return @('ISSUE', 'Yellow') }
+    if ($rows.Count -eq 0) { return @('SKIPPED', 'DarkGray') }
+    if (@($rows | Where-Object { $_.Status -eq 'INFO' -and $_.Kind -eq 'Check' }).Count) { return @('PARTLY', 'Gray') }
+    return @('OK', 'Green')
+}
+
+function Complete-SectionLine {
+    if ($script:VerboseOut -or -not $script:LineOpen) { return }
+    $st = Get-SectionStatus $script:Section
+    $ms = $script:Timings["section: $($script:Section)"]
+    $secs = if ($ms -lt 1000) { '<1 s' } else { "$([math]::Round($ms / 1000)) s" }
+    Write-Host ("`r" + $script:LinePrefix) -NoNewline
+    Write-Host (("{0,-8}({1})" -f $st[0], $secs).PadRight(44)) -ForegroundColor $st[1]
+    $script:LineOpen = $false
+}
+
 function Header([string]$Title, [string]$Section) {
-    if ($script:Section -ne 'Start') { Save-Timing "section: $($script:Section)" $script:SectionStartMs }
+    if ($script:Section -ne 'Start') { Save-Timing "section: $($script:Section)" $script:SectionStartMs; Complete-SectionLine }
     $script:SectionStartMs = $runTimer.Elapsed.TotalMilliseconds
     $script:Section = if ($Section) { $Section } else { $Title }
-    Write-Host ""; Write-Host "=== $Title ===" -ForegroundColor Cyan
+    if ($script:VerboseOut) { Write-Host ""; Write-Host "=== $Title ===" -ForegroundColor Cyan; return }
+    $info = $SectionInfo[$script:Section]
+    if ($info) {
+        $label = $info[1] + ' '
+        $script:LinePrefix = ("  [{0,2}/8] {1} " -f $info[0], ($label + ('.' * [math]::Max(3, 24 - $label.Length))))
+        $script:LineOpen = $true
+        Write-Host ($script:LinePrefix + 'running') -NoNewline
+    }
 }
-function Note($t) { Write-Host "      $t" -ForegroundColor DarkGray }
+function Note($t) { Write-Detail "      $t" 'DarkGray' }
 
 # Say NAME VALUE                  -> a plain fact
 # Say NAME VALUE PASS|INFO        -> a passed check, or one that could not be done (INFO never moves the verdict)
@@ -164,7 +216,7 @@ function Say {
         Kind         = $kind
         Identifying  = [bool]$Identifying
     })
-    if ($Quiet) { return }
+    if ($Quiet -or -not $script:VerboseOut) { return }
     $color = switch ($Status) { 'PASS' { 'Green' } 'WARN' { 'Yellow' } 'FAIL' { 'Red' } default { if ($kind -eq 'Fact') { 'White' } else { 'Gray' } } }
     $tag = if ($kind -eq 'Fact') { '      ' } else { "[$Status]" }
     Write-Host ("{0} {1,-26} {2}" -f $tag, $Name, $Value) -ForegroundColor $color
@@ -379,6 +431,20 @@ function Save-Reports($verdict) {
     foreach ($k in $facts.Keys) { $L.Add(("  {0,-15} {1}" -f $k, $facts[$k])) }
     $L.Add('')
     $L.Add((Get-HandCheckLine))
+    # Every check, as the console printed them before (and still does with -Verbose).
+    $L.Add(''); $L.Add('ALL RESULTS')
+    $lastSec = $null
+    foreach ($r in $script:Results) {
+        if ($r.Section -ne $lastSec) {
+            $lastSec = $r.Section
+            $secInfo = $SectionInfo[$r.Section]
+            $L.Add(''); $L.Add($(if ($secInfo) { "$($secInfo[0]). $($secInfo[1])".ToUpper() } else { "$($r.Section)".ToUpper() }))
+        }
+        $tag = if ($r.Kind -eq 'Fact') { '      ' } else { "[$($r.Status)]" }
+        $L.Add(("{0} {1,-26} {2}" -f $tag, $r.Name, $r.Value))
+        if ($r.Advice) { $L.Add("       $($r.Advice)") }
+    }
+    $L.Add('')
     $L.Add("Every result is in $reportBase.json; $reportBase.html is the full report with the hands-on checks. This report contains the laptop's serial number - share it carefully.")
     $txt = ($L -join "`r`n") + "`r`n"
 
@@ -405,7 +471,7 @@ function Save-Reports($verdict) {
 function New-HtmlReport([string]$JsonText, [string]$HtmlPath) {
     try {
         $tplPath = Join-Path $PSScriptRoot 'templates\report.html'
-        if (-not (Test-Path -LiteralPath $tplPath)) { Note "HTML report skipped: templates\report.html not found."; return $null }
+        if (-not (Test-Path -LiteralPath $tplPath)) { Write-Host "   HTML report skipped: templates\report.html not found." -ForegroundColor Yellow; return $null }
         $tpl = [IO.File]::ReadAllText($tplPath, [Text.Encoding]::UTF8)
         $tools = [ordered]@{}
         foreach ($t in 'keyboard', 'screen') {
@@ -420,7 +486,7 @@ function New-HtmlReport([string]$JsonText, [string]$HtmlPath) {
         [IO.File]::WriteAllText($HtmlPath, $html, (New-Object System.Text.UTF8Encoding $false))
         return $HtmlPath
     } catch {
-        Note "HTML report could not be written: $($_.Exception.Message)"
+        Write-Host "   HTML report could not be written: $($_.Exception.Message)" -ForegroundColor Yellow
         return $null
     }
 }
@@ -430,7 +496,7 @@ function New-HtmlReport([string]$JsonText, [string]$HtmlPath) {
 function Open-HtmlReport([string]$HtmlPath) {
     if ($NoOpen -or -not $HtmlPath -or -not (Test-Path -LiteralPath $HtmlPath)) { return }
     try { Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList "`"$HtmlPath`"" -ErrorAction Stop }
-    catch { Note "Open the report by hand: $HtmlPath" }
+    catch { Write-Host "   Open the report by hand: $HtmlPath" -ForegroundColor Yellow }
 }
 
 # ======================================================================================
@@ -866,7 +932,8 @@ if ($FromJson) {
 }
 
 Write-Host "USED LAPTOP CHECK v$ScriptVersion  -  $(Get-Date -Format 'yyyy-MM-dd HH:mm')  -  Admin: $isAdmin" -ForegroundColor Cyan
-if (-not $isAdmin) { Note "Not Administrator: SMART, event logs, BitLocker and TPM details will be missing." }
+if (-not $isAdmin) { Write-Host "Not Administrator: SMART, event logs, BitLocker and TPM details will be missing." -ForegroundColor Yellow }
+if (-not $script:VerboseOut) { Write-Host "" }
 
 # Everything below runs inside try/finally, so the verdict and the report files are written even if
 # something unexpected stops the run (or the user presses Ctrl+C).
@@ -1065,7 +1132,7 @@ try {
 
     # Full SMART table (SATA drives, needs Administrator) - the same data CrystalDiskInfo shows.
     # Every attribute is recorded; by default the console only prints the problems.
-    Write-Host ""
+    Write-Detail ""
     Note $(if ($Full) { "SMART attributes (SATA drives):" } else { "SMART attributes (SATA drives) - only problems shown; use -Full for the whole table:" })
     $smartDrives = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_ATAPISmartData)
     if ($smartDrives.Count -eq 0) {
@@ -1117,7 +1184,7 @@ try {
 } catch { SectionFailed $_ }
 
 # Disk speed test (write only - read speed right after writing is served from cache)
-Write-Host ""
+Write-Detail ""
 if ($SkipSpeedTest) {
     Note "Disk speed test skipped (-SkipSpeedTest)."
 } else {
@@ -1126,6 +1193,7 @@ if ($SkipSpeedTest) {
     # a pass slowed by antivirus or background activity (measured on a SATA SSD: 132-218 MB/s with the old
     # single buffered 256 MB pass, 242-262 MB/s this way).
     Note "Disk speed test: two short write passes to a temp file (deleted afterwards)..."
+    Write-SectionProgress "running disk speed test"
     $spdFile = Join-Path $env:TEMP 'disktest.bin'
     $script:TempFiles.Add($spdFile)
     $spdStream = $null
@@ -1421,6 +1489,7 @@ if ($SkipStress) {
             $script:StressWorkers += [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke() }
         }
         Note "Loading all $threads threads. Sampling clock and temperature every 2 seconds..."
+        Write-SectionProgress "running 0/$stressSec s"
 
         $sw = [Diagnostics.Stopwatch]::StartNew()
         for ($next = 2; $next -le $stressSec; $next += 2) {
@@ -1430,7 +1499,9 @@ if ($SkipStress) {
             $smp = Get-StressSample
             if ($smp.Clock) { $clocks += $smp.Clock }
             if ($smp.Temp -gt $maxT) { $maxT = $smp.Temp }
-            Write-Host ("   {0,3}s  load {1,3}%  clock {2} MHz  temp {3}" -f $next, $smp.Load, $smp.Clock, $(if ($smp.Temp) { "$($smp.Temp) C" } else { 'n/a' }))
+            $smpTemp = if ($smp.Temp) { "$($smp.Temp) C" } else { 'n/a' }
+            Write-Detail ("   {0,3}s  load {1,3}%  clock {2} MHz  temp {3}" -f $next, $smp.Load, $smp.Clock, $smpTemp)
+            Write-SectionProgress ("running {0}/{1} s  {2} MHz  {3}" -f $next, $stressSec, $smp.Clock, $smpTemp)
         }
     } catch {
         Say "Stress test" "Could not run ($($_.Exception.Message))" 'INFO'
@@ -1489,8 +1560,7 @@ if ($SkipStress) {
 }
 
 # ---------- 9. Hands-on checklist ----------
-# TODO: the hands-on checklist (keyboard, screen, trackpad, ports, speakers, webcam, fingerprint,
-# hinges, case, fan, charger, BIOS password) moves to the HTML report, with links to tools\*.html.
+# In the HTML report (templates\report.html), with the keyboard and screen tests built in.
 
 } finally {
     # ---------- Cleanup FIRST: nothing here writes output, so it runs even while Ctrl+C is stopping the script ----------
@@ -1502,6 +1572,28 @@ if ($SkipStress) {
     $verdict = Get-Verdict
     Header "VERDICT" 'Verdict'
     $vColor = switch ($verdict.Code) { 'walk-away' { 'Red' } 'seller-fix' { 'Magenta' } 'haggle' { 'Yellow' } default { 'Green' } }
+    if (-not $script:VerboseOut) {
+        # Short ending: the verdict, the top 3 issues and where the report is. Everything else is in the report.
+        Write-Host ""
+        Write-Host "  VERDICT: $($verdict.Title.ToUpper())" -ForegroundColor $vColor
+        Write-Host "  $($verdict.Reason)" -ForegroundColor $vColor
+        $i = 0
+        foreach ($r in $verdict.TopIssues) {
+            $i++
+            Write-Host ("    {0}. [{1}] {2}: {3}" -f $i, $r.Status, $r.Name, $r.Value) -ForegroundColor $(if ($r.Status -eq 'FAIL') { 'Red' } else { 'Yellow' })
+        }
+        if ($verdict.AllIssues.Count -gt 3) { Write-Host "    ...and $($verdict.AllIssues.Count - 3) more in the report." -ForegroundColor DarkGray }
+        $saved = @(Save-Reports $verdict)
+        Write-Host ""
+        if ($saved.Count -gt 0) {
+            $mainReport = if ($saved[2]) { $saved[2] } else { $saved[0] }
+            Write-Host "  Report: $mainReport" -ForegroundColor White
+            Write-Host "  (the .txt and .json are in the same folder; all three contain the serial number)" -ForegroundColor DarkGray
+            if ($saved[2] -and -not $NoOpen) { Write-Host "  Opening the report in the browser: do the hands-on checks there." -ForegroundColor Cyan }
+        } else {
+            Write-Host "  Could not save the report files (no writable folder)." -ForegroundColor Yellow
+        }
+    } else {
     Write-Host ""
     Write-Host "   >>> $($verdict.Title.ToUpper()) <<<" -ForegroundColor $vColor
     Write-Host "   $($verdict.Reason)" -ForegroundColor $vColor
@@ -1539,10 +1631,11 @@ if ($SkipStress) {
     } else {
         Write-Host "   Could not save the report files (no writable folder)." -ForegroundColor Yellow
     }
+    }   # end of the -Verbose ending
 }
 
 Write-Host ""
-Write-Host "Check finished. Scroll up to read the results." -ForegroundColor Green
+if ($script:VerboseOut) { Write-Host "Check finished. Scroll up to read the results." -ForegroundColor Green }
 # The web report (verdict, hands-on checks, save button) opens in the default browser.
 if ($saved -and $saved.Count -ge 3) { Open-HtmlReport $saved[2] }
 # Only the window this script opened for itself waits; in an existing terminal the prompt simply returns,

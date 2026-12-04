@@ -52,11 +52,11 @@
                      }
                  ],
     "timingsMs":  {
-                      "section: Identity":  7,
-                      "section: Activation":  3,
-                      "section: Battery":  22,
+                      "section: Identity":  6,
+                      "section: Activation":  4,
+                      "section: Battery":  19,
                       "section: Storage":  7,
-                      "section: Locks":  18,
+                      "section: Locks":  21,
                       "section: Stability":  6,
                       "section: Hardware":  3
                   },
