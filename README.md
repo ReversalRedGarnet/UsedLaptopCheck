@@ -1,23 +1,23 @@
 # Used Laptop Check
 
-A free, read-only health check for second-hand and refurbished Windows laptops. Run it from a USB stick at the seller's place, before you pay. It tells you in plain PASS / WARN / FAIL lines whether the battery, drive, and hardware are healthy, and whether the laptop is still locked to a company.
+A free, read-only health check for second-hand and refurbished Windows laptops. Run it from a USB stick at the seller's place, before you pay. It tells you in plain PASS / WARN / FAIL lines whether the battery, drive, and hardware are healthy, and whether the laptop is still locked to a company, and ends with a clear verdict and the questions to ask the seller.
 
 It runs hands-off: the only thing you do is approve the Windows admin prompt. A normal run takes 1 to 3 minutes.
 
-It installs nothing and changes no settings. The only things it writes are a text report next to the script and a temporary 256 MB file for the disk speed test, which it always deletes afterwards.
+It installs nothing and changes no settings. The only things it writes are two report files next to the script, and two temporary files in `%TEMP%` (the battery report and a file of up to 128 MB for the disk speed test), which it always deletes afterwards.
 
 ## What it checks
 
 1. **Identity.** Make, model, serial number, BIOS date (rough age), CPU, RAM (and free slots), graphics, screen, Windows edition.
-2. **Windows activation.**
+2. **Windows activation.** Whether Windows is activated, and how: a company volume (KMS) licence stops working within about 6 months off the company network.
 3. **Battery.** Health as a percentage of design capacity, cycle count, battery model.
-4. **Storage.** Windows health, power-on hours, wear, temperature, and the full SMART table on SATA drives (reallocated, pending and uncorrectable sectors, CRC errors, "drive predicts failure"). Disk write-speed test.
+4. **Storage.** Windows health, power-on hours, wear, temperature, and the full SMART table on SATA drives (reallocated, pending and uncorrectable sectors, CRC errors, "drive predicts failure"). Disk write-speed test (a few seconds), judged against the drive type: NVMe, SATA SSD or hard disk.
 5. **Company and owner locks.** Azure AD, domain, MDM enrolment, management and remote-control software, BitLocker, TPM, Secure Boot, local accounts.
 6. **Stability history.** Last 30 days of crashes, blue screens, disk errors and hardware errors, with forced power-offs counted separately from real crashes.
 7. **Hardware present.** Wi-Fi, Bluetooth, webcam, audio, fingerprint reader, devices with driver errors. On Windows 10 it also checks Windows 11 readiness (TPM 2.0, UEFI, RAM, storage).
 8. **CPU stress test (30 seconds, 90 with `-Full`).** Clock speed and temperature under load, sampled every 2 seconds. On battery it still runs, but the clock result is shown as INFO (not judged), because laptops slow down on battery by design.
 
-At the end you get a PASS / WARN / FAIL count and a verdict.
+At the end you get a verdict, the top issues, and a list of questions to ask the seller.
 
 ## How to use it
 
@@ -25,7 +25,7 @@ At the end you get a PASS / WARN / FAIL count and a verdict.
 2. At the seller's, plug the **charger** in and plug the USB stick in.
 3. Open the folder on the stick and double-click **Run-Check.bat**. Approve the Windows admin prompt (UAC). The check runs in a new window, and the first window closes by itself.
 4. Wait. There are no questions. When the check finishes, the results stay on screen until you press a key.
-5. Read the summary. Photograph the screen, and keep the report file (`report-<serial>-<date>.txt`) on the stick.
+5. Read the verdict. Photograph the screen, and keep the report files on the stick: `report-<serial>-<date>.txt` is a short summary, and `report-<serial>-<date>.json` has every result.
 6. Do the hands-on checks yourself (see [What it cannot check](#what-it-cannot-check)).
 
 Run it as Administrator for the full results. Without admin rights, the full SMART table, the event logs and BitLocker details are skipped.
@@ -52,10 +52,19 @@ You can pass options to the launcher too, for example `Run-Check.bat -Full`.
 
 ## Reading the results
 
+The verdict is one of four:
+
+- **Walk away.** A deal-breaker was found: a failing drive, recent crashes or blue screens, a company lock (Azure AD, domain, MDM), or no battery.
+- **Only if the seller fixes it.** A serious problem the seller can fix before you pay, such as BitLocker switched on or remote-management software installed.
+- **OK, use this to haggle.** Nothing fatal, but things that lower the value, such as a worn battery, a hard disk instead of an SSD, or a slow drive.
+- **Looks good.** The automatic checks found no problems. You still need to do the hands-on checks.
+
+Each line on screen is marked:
+
 - **PASS** means that check looks healthy.
-- **INFO** is for your information only, for example a stress test run on battery. It never changes the verdict.
-- **WARN** means worth asking about, or a reason to haggle. A battery under 80% health, a weak clock under load, or missing drivers are typical.
-- **FAIL** means a red flag: a failing drive, a crash restart, a company lock or a dead battery. Do not buy until the seller explains it.
+- **WARN** is a minor issue: worth asking about, or a reason to haggle.
+- **FAIL** is a serious issue or a deal-breaker. The advice under it says which, and what to do.
+- **INFO** is for your information only: something this laptop does not report, a check that needs Administrator, or a stress test run on battery. It never changes the verdict, but the summary lists what could not be checked.
 
 Some rules of thumb:
 
@@ -91,7 +100,7 @@ Open them from the `tools` folder on the stick.
 
 ## Privacy
 
-The report contains the laptop's serial number and basic hardware details. It contains no files, passwords, or browsing data. Nothing is sent anywhere. The script works fully offline.
+The report files contain the laptop's serial number and basic hardware details. It contains no files, passwords, or browsing data. Nothing is sent anywhere. The script works fully offline.
 
 ## Requirements
 
